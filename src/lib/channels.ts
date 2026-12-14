@@ -13,46 +13,92 @@ const BASE = "https://iptv-org.github.io/iptv";
 
 interface Source {
   url: string;
-  category: Category;
+  /** null = categorize each channel by its M3U group-title genre
+   *  (used for the India/Hindi playlists: a set-top box has no
+   *  "Indian" tab, Indian channels sit in News/Movies/Music/…). */
+  category: Category | null;
+  /** India/Hindi playlist source — kept in full within genre caps */
+  india?: boolean;
   /** lower = wins when the same channel appears in several playlists */
   priority: number;
-  /** max channels taken from this playlist (best quality first) */
-  cap: number;
+}
+
+/**
+ * Map an M3U group-title to a set-top-box genre category.
+ * First group token wins ("Movies;News" -> Movies,
+ * "Animation;Kids" -> Kids). Religious/culture/lifestyle/general
+ * viewing goes to Entertainment; factual (documentary/education/
+ * travel/science) goes to International; business/weather/
+ * legislative are news. Empty/undefined -> Entertainment.
+ */
+function genreFromGroup(group: string): Category {
+  const token = (group.split(";")[0] || "").trim().toLowerCase();
+  switch (token) {
+    case "news":
+    case "business":
+    case "weather":
+    case "legislative":
+      return "News";
+    case "sports":
+      return "Sports";
+    case "movies":
+    case "classic":
+      return "Movies";
+    case "music":
+      return "Music";
+    case "kids":
+    case "animation":
+    case "family":
+      return "Kids";
+    case "documentary":
+    case "education":
+    case "travel":
+    case "science":
+    case "cooking":
+    case "outdoor":
+    case "relax":
+      return "International";
+    default:
+      // entertainment, series, comedy, religious, culture, lifestyle,
+      // general, undefined, "" and anything unknown
+      return "Entertainment";
+  }
 }
 
 const SOURCES: Source[] = [
   // Bangla first — every Bangladeshi / Bengali channel we can get.
-  { url: `${BASE}/countries/bd.m3u`, category: "Bangla", priority: 0, cap: 500 },
-  { url: `${BASE}/languages/ben.m3u`, category: "Bangla", priority: 1, cap: 500 },
-  // Indian — full India playlist + Hindi, set-top-box style: Indian
-  // channels live under the Indian tab, not scattered across genres.
-  { url: `${BASE}/countries/in.m3u`, category: "Indian", priority: 2, cap: 2000 },
-  { url: `${BASE}/languages/hin.m3u`, category: "Indian", priority: 3, cap: 1000 },
+  { url: `${BASE}/countries/bd.m3u`, category: "Bangla", priority: 0 },
+  { url: `${BASE}/languages/ben.m3u`, category: "Bangla", priority: 1 },
+  // India + Hindi — full playlists, but NO "Indian" tab (a set-top
+  // box has none): each channel is filed under its genre category
+  // from its group-title, like a real set-top box lineup.
+  { url: `${BASE}/countries/in.m3u`, category: null, priority: 2, india: true },
+  { url: `${BASE}/languages/hin.m3u`, category: null, priority: 3, india: true },
   // Global categories — this is what makes it feel like a set-top box.
-  { url: `${BASE}/categories/news.m3u`, category: "News", priority: 4, cap: 240 },
-  { url: `${BASE}/categories/sports.m3u`, category: "Sports", priority: 5, cap: 170 },
-  { url: `${BASE}/categories/movies.m3u`, category: "Movies", priority: 6, cap: 240 },
-  { url: `${BASE}/categories/music.m3u`, category: "Music", priority: 7, cap: 170 },
-  { url: `${BASE}/categories/kids.m3u`, category: "Kids", priority: 8, cap: 130 },
-  { url: `${BASE}/categories/entertainment.m3u`, category: "Entertainment", priority: 9, cap: 170 },
-  { url: `${BASE}/categories/series.m3u`, category: "Entertainment", priority: 10, cap: 130 },
-  { url: `${BASE}/categories/comedy.m3u`, category: "Entertainment", priority: 11, cap: 90 },
-  { url: `${BASE}/categories/documentary.m3u`, category: "International", priority: 12, cap: 130 },
-  { url: `${BASE}/categories/general.m3u`, category: "International", priority: 13, cap: 170 },
+  { url: `${BASE}/categories/news.m3u`, category: "News", priority: 4 },
+  { url: `${BASE}/categories/sports.m3u`, category: "Sports", priority: 5 },
+  { url: `${BASE}/categories/movies.m3u`, category: "Movies", priority: 6 },
+  { url: `${BASE}/categories/music.m3u`, category: "Music", priority: 7 },
+  { url: `${BASE}/categories/kids.m3u`, category: "Kids", priority: 8 },
+  { url: `${BASE}/categories/entertainment.m3u`, category: "Entertainment", priority: 9 },
+  { url: `${BASE}/categories/series.m3u`, category: "Entertainment", priority: 10 },
+  { url: `${BASE}/categories/comedy.m3u`, category: "Entertainment", priority: 11 },
+  { url: `${BASE}/categories/documentary.m3u`, category: "International", priority: 12 },
+  { url: `${BASE}/categories/general.m3u`, category: "International", priority: 13 },
 ];
 
-// Set-top-box number ranges, sized with headroom for each category.
-// (Indian alone has ~780 channels, so the old 100-wide ranges collided.)
+// Set-top-box number ranges, sized with headroom for each category
+// (Indian channels are distributed into the genre categories, so
+// News/Entertainment are the big ones now).
 const NUMBER_BASE: Record<Category, number> = {
   Bangla: 101,
-  News: 251,
-  Sports: 501,
-  Movies: 701,
-  Music: 951,
-  Kids: 1151,
-  Entertainment: 1301,
-  Indian: 1701,
-  International: 2601,
+  News: 301,
+  Sports: 901,
+  Movies: 1201,
+  Music: 1601,
+  Kids: 1901,
+  Entertainment: 2101,
+  International: 2901,
 };
 
 const CATEGORY_ORDER: Category[] = [
@@ -63,7 +109,6 @@ const CATEGORY_ORDER: Category[] = [
   "Music",
   "Kids",
   "Entertainment",
-  "Indian",
   "International",
 ];
 
@@ -81,6 +126,10 @@ interface RawChannel {
   priority: number;
   streamType: "hls" | "youtube";
   youtubeChannelId: string | null;
+  /** Listed in the India/Hindi playlists (kept in full within caps) */
+  fromIndia: boolean;
+  /** Alternate stream URLs for the same channel (filled during dedupe) */
+  alternates: string[];
 }
 
 function parseQuality(name: string): { quality: string | null; score: number } {
@@ -121,7 +170,7 @@ function attr(line: string, key: string): string | null {
 function parseM3u(text: string, source: Source): RawChannel[] {
   const out: RawChannel[] = [];
   const lines = text.split(/\r?\n/);
-  let pending: Omit<RawChannel, "streamUrl"> | null = null;
+  let pending: Omit<RawChannel, "streamUrl" | "alternates"> | null = null;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
@@ -151,10 +200,11 @@ function parseM3u(text: string, source: Source): RawChannel[] {
         country: countryMatch ? countryMatch[1].toUpperCase() : null,
         quality,
         qualityScore: score,
-        category: source.category,
+        category: source.category ?? genreFromGroup(group),
         priority: source.priority,
         streamType: "hls",
         youtubeChannelId: null,
+        fromIndia: !!source.india,
       };
     } else if (line && !line.startsWith("#") && pending) {
       const url = line;
@@ -163,7 +213,7 @@ function parseM3u(text: string, source: Source): RawChannel[] {
       if (!/^https?:\/\//i.test(url)) continue;
       if (!p.name) continue;
       if (NSFW.test(p.name) || NSFW.test(p.group)) continue;
-      out.push({ ...p, streamUrl: url });
+      out.push({ ...p, streamUrl: url, alternates: [] });
     } else if (line.startsWith("#EXTINF") === false && line.startsWith("#")) {
       // other tags (EXTVLCOPT etc.) — keep pending, some playlists add
       // option lines between EXTINF and the URL.
@@ -192,9 +242,10 @@ async function fetchSource(source: Source): Promise<RawChannel[]> {
     });
     if (!res.ok) return [];
     const text = await res.text();
-    const all = parseM3u(text, source);
-    // Keep the best-quality slice of big playlists so the UI stays fast.
-    return all.sort((a, b) => rank(b) - rank(a)).slice(0, source.cap);
+    // Return everything: caps are applied AFTER dedupe (see
+    // CATEGORY_CAP), otherwise duplicate listings that could serve
+    // as alternate streams are thrown away before we ever see them.
+    return parseM3u(text, source);
   } catch {
     return [];
   }
@@ -260,13 +311,27 @@ const CURATED_YOUTUBE: CuratedChannel[] = [
   { name: "News24", category: "Bangla", country: "BD", youtubeChannelId: "UCPREnbhKQP-hsVfsfKP-mCw" },
   { name: "SA TV", category: "Bangla", country: "BD", youtubeChannelId: "UCl13d2BTcnn_wQmlpWV_Ctw" },
   { name: "Somoy TV", category: "Bangla", country: "BD", youtubeChannelId: "UCxHoBXkY88Tb8z1Ssj6CWsQ" },
+  // Added 2026-12-14 (Update 2): these channels' playlist HLS streams
+  // were verified dead (404) in a reachability audit, so they now play
+  // via their official YouTube live. NTV: live video embedded on
+  // ntvbd.com/live-tv, channel "NTV Live", live at check time.
+  // BanglaVision Live: linked as "24/7 YouTube LIVE TV" in BanglaVision's
+  // own video descriptions (not live at the moment of checking).
+  // Green TV (@greentelevisionnews, linked from greenbd.tv descriptions)
+  // and T Sports (@TSportsbd) were live at check time; both are
+  // bulletin/match-time live, not 24/7. Names match the playlist
+  // listings exactly so dedupe replaces the dead HLS entries.
+  { name: "Bangla Vision", category: "Bangla", country: "BD", youtubeChannelId: "UCAIEufoszs1J38-pKECORRg" },
+  { name: "Green TV", category: "Bangla", country: "BD", youtubeChannelId: "UCF6ow6hHAHL2yTAVqR_sbow" },
+  { name: "NTV (Bangladesh)", category: "Bangla", country: "BD", youtubeChannelId: "UC0V3IJCnr6ZNjB9t_GLhFFA" },
+  { name: "T Sports", category: "Bangla", country: "BD", youtubeChannelId: "UC2t9imwIR7xlDfma3CmRKJQ" },
   // India (well-known channels missing from the public playlists;
   // premium pay channels without a legal free stream are NOT added)
-  { name: "Republic TV", category: "Indian", country: "IN", youtubeChannelId: "UCwqusr8YDwM-3mEYTDeJHzw" },
-  { name: "Times Now", category: "Indian", country: "IN", youtubeChannelId: "UC6RJ7-PaXg6TIH2BzZfTV7w" },
-  { name: "TV9 Bharatvarsh", category: "Indian", country: "IN", youtubeChannelId: "UCOutOIcn_oho8pyVN3Ng-Pg" },
-  { name: "WION", category: "Indian", country: "IN", youtubeChannelId: "UC_gUM8rL-Lrg6O3adPW9K1g" },
-  { name: "Zee News", category: "Indian", country: "IN", youtubeChannelId: "UCIvaYmXn910QMdemBG3v1pQ" },
+  { name: "Republic TV", category: "News", country: "IN", youtubeChannelId: "UCwqusr8YDwM-3mEYTDeJHzw" },
+  { name: "Times Now", category: "News", country: "IN", youtubeChannelId: "UC6RJ7-PaXg6TIH2BzZfTV7w" },
+  { name: "TV9 Bharatvarsh", category: "News", country: "IN", youtubeChannelId: "UCOutOIcn_oho8pyVN3Ng-Pg" },
+  { name: "WION", category: "News", country: "IN", youtubeChannelId: "UC_gUM8rL-Lrg6O3adPW9K1g" },
+  { name: "Zee News", category: "News", country: "IN", youtubeChannelId: "UCIvaYmXn910QMdemBG3v1pQ" },
 ];
 
 function curatedRaw(): RawChannel[] {
@@ -283,14 +348,23 @@ function curatedRaw(): RawChannel[] {
     priority: -1,
     streamType: "youtube" as const,
     youtubeChannelId: c.youtubeChannelId,
+    fromIndia: c.country === "IN",
+    alternates: [],
   }));
 }
 
-/** Primary-category priority: Bangla first, then Indian, then genres. */
+/**
+ * Primary-category priority when the same channel is listed under
+ * several categories: Bangla first (Bangladeshi/Bengali channels
+ * stay in Bangla), then specific genres (News/Sports/Movies/Music/
+ * Kids), then Entertainment, then International. So an Indian
+ * channel listed as both Movies and Entertainment lands in Movies.
+ */
 function categoryRank(c: Category): number {
   if (c === "Bangla") return 0;
-  if (c === "Indian") return 1;
-  return 2;
+  if (c === "Entertainment") return 2;
+  if (c === "International") return 3;
+  return 1;
 }
 
 // ---- catalogue ----------------------------------------------------------
@@ -322,33 +396,77 @@ export async function getCatalogue(): Promise<{
     }
   }
 
-  // 2) same channel name once — keep the highest-quality variant.
-  //    Bangla priority: a Bangla listing always wins its category.
-  const byName = new Map<string, RawChannel>();
+  // 2) same channel name once — the highest-quality variant is the
+  //    primary stream, and up to 2 more distinct stream URLs are kept
+  //    as alternates so the player can fall back when one is dead
+  //    (free streams die often; duplicates used to be thrown away).
+  //    Category priority: Bangla first, then specific genres.
+  const variantsByName = new Map<string, RawChannel[]>();
   for (const c of byUrl.values()) {
     const key = normalizeName(c.name);
     if (!key) continue;
-    const prev = byName.get(key);
-    if (!prev) {
-      byName.set(key, c);
-      continue;
+    const list = variantsByName.get(key);
+    if (list) list.push(c);
+    else variantsByName.set(key, [c]);
+  }
+  const byName = new Map<string, RawChannel>();
+  for (const [key, variants] of variantsByName) {
+    const sorted = [...variants].sort((a, b) => rank(b) - rank(a));
+    const winner = sorted[0];
+    const bestCategory = [...variants].sort(
+      (a, b) => categoryRank(a.category) - categoryRank(b.category)
+    )[0].category;
+    winner.category = bestCategory;
+    // DD Sports is listed in the Bengali playlist, but on a set-top
+    // box it belongs with Sports, not Bangla entertainment.
+    if (key === "dd sports") winner.category = "Sports";
+    winner.fromIndia = variants.some((v) => v.fromIndia);
+    if (!winner.logo) {
+      winner.logo = sorted.find((v) => v.logo)?.logo ?? null;
     }
-    const winner = rank(c) > rank(prev) ? c : prev;
-    const loser = winner === c ? prev : c;
-    // If either listing is Bangla, the channel belongs to Bangla.
-    if (loser.category === "Bangla" && winner.category !== "Bangla") {
-      winner.category = "Bangla";
+    if (winner.streamType === "hls") {
+      const seen = new Set([winner.streamUrl]);
+      winner.alternates = [];
+      for (const v of sorted.slice(1)) {
+        if (winner.alternates.length >= 2) break;
+        if (v.streamType !== "hls" || seen.has(v.streamUrl)) continue;
+        seen.add(v.streamUrl);
+        winner.alternates.push(v.streamUrl);
+      }
     }
     byName.set(key, winner);
   }
 
-  // 3) group by category, sort A–Z, assign set-top-box numbers.
+  // 3) group by category, keep the best-quality slice of the big
+  //    genre categories (Bangla is kept in full), sort A–Z, assign
+  //    set-top-box numbers. Caps are sized so the ~780 Indian
+  //    channels distributed into genres are not silently dropped:
+  //    each cap covers the old genre slice plus the Indian share.
+  const CATEGORY_CAP: Partial<Record<Category, number>> = {
+    News: 520,
+    Sports: 205,
+    Movies: 300,
+    Music: 260,
+    Kids: 160,
+    Entertainment: 760,
+    International: 360,
+  };
   const channels: Channel[] = [];
   const counts: Record<string, number> = {};
   let lastNumber = 0;
   for (const category of CATEGORY_ORDER) {
-    const list = [...byName.values()]
+    const cap = CATEGORY_CAP[category];
+    const pool = [...byName.values()]
       .filter((c) => c.category === category)
+      .sort((a, b) => rank(b) - rank(a));
+    // Indian-playlist channels are kept in full first (they used to
+    // have their own tab); remaining cap space goes to the
+    // best-quality global channels, so the total stays ~2,674.
+    const list = [
+      ...pool.filter((c) => c.fromIndia),
+      ...pool.filter((c) => !c.fromIndia),
+    ]
+      .slice(0, cap ?? Number.MAX_SAFE_INTEGER)
       .sort((a, b) => a.name.localeCompare(b.name));
     counts[category] = list.length;
     // Guard: never reuse a number even if a category outgrows its range.
@@ -366,6 +484,14 @@ export async function getCatalogue(): Promise<{
         streamUrl: c.streamUrl,
         proxyUrl:
           c.streamType === "youtube" ? c.streamUrl : proxyUrlFor(c.streamUrl),
+        streamUrls:
+          c.streamType === "youtube"
+            ? [c.streamUrl]
+            : [c.streamUrl, ...c.alternates],
+        proxyUrls:
+          c.streamType === "youtube"
+            ? [c.streamUrl]
+            : [c.streamUrl, ...c.alternates].map(proxyUrlFor),
         streamType: c.streamType,
         youtubeChannelId: c.youtubeChannelId,
       });
@@ -381,7 +507,9 @@ export async function getCatalogue(): Promise<{
   cache = {
     data,
     urls: new Set(
-      channels.filter((c) => c.streamType === "hls").map((c) => c.streamUrl)
+      channels
+        .filter((c) => c.streamType === "hls")
+        .flatMap((c) => c.streamUrls)
     ),
     at: Date.now(),
   };

@@ -6,7 +6,6 @@ export type Category =
   | "Music"
   | "Kids"
   | "Entertainment"
-  | "Indian"
   | "International";
 
 export interface Channel {
@@ -19,6 +18,11 @@ export interface Channel {
   quality: string | null; // e.g. "1080p", "720p", "HD"
   streamUrl: string;
   proxyUrl: string;
+  /** Up to 3 stream URLs for this channel, best quality first.
+   *  streamUrls[0] === streamUrl; the rest are alternates the player
+   *  tries when the primary is dead. proxyUrls[i] proxies streamUrls[i]. */
+  streamUrls: string[];
+  proxyUrls: string[];
   /** "hls" = direct stream; "youtube" = official YouTube live embed */
   streamType: "hls" | "youtube";
   youtubeChannelId: string | null;
@@ -32,26 +36,24 @@ export interface ChannelsResponse {
 }
 
 export const CATEGORIES: { key: Category | "All"; label: string }[] = [
-  { key: "All", label: "সব চ্যানেল" },
-  { key: "Bangla", label: "বাংলা" },
-  { key: "News", label: "খবর" },
-  { key: "Sports", label: "খেলাধুলা" },
-  { key: "Movies", label: "সিনেমা" },
-  { key: "Music", label: "গান" },
-  { key: "Kids", label: "শিশু" },
-  { key: "Entertainment", label: "বিনোদন" },
-  { key: "Indian", label: "Indian" },
-  { key: "International", label: "আন্তর্জাতিক" },
+  { key: "All", label: "All" },
+  { key: "Bangla", label: "Bangla" },
+  { key: "News", label: "News" },
+  { key: "Sports", label: "Sports" },
+  { key: "Movies", label: "Movies" },
+  { key: "Music", label: "Music" },
+  { key: "Kids", label: "Kids" },
+  { key: "Entertainment", label: "Entertainment" },
+  { key: "International", label: "International" },
 ];
 
 export const CATEGORY_LABEL: Record<Category, string> = {
-  Bangla: "বাংলা",
-  News: "খবর",
-  Sports: "খেলাধুলা",
-  Movies: "সিনেমা",
-  Music: "গান",
-  Kids: "শিশু",
-  Entertainment: "বিনোদন",
-  Indian: "Indian",
-  International: "আন্তর্জাতিক",
+  Bangla: "Bangla",
+  News: "News",
+  Sports: "Sports",
+  Movies: "Movies",
+  Music: "Music",
+  Kids: "Kids",
+  Entertainment: "Entertainment",
+  International: "International",
 };

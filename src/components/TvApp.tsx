@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import Player, { type AspectMode, type QualityMode } from "./Player";
+import { useLang } from "@/lib/i18n";
 import {
   CATEGORIES,
   CATEGORY_LABEL,
@@ -115,6 +116,7 @@ function ChannelLogo({ channel }: { channel: Channel }) {
 }
 
 export default function TvApp() {
+  const { lang, setLang, t } = useLang();
   const [data, setData] = useState<ChannelsResponse | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [category, setCategory] = useState<View>("All");
@@ -237,7 +239,7 @@ export default function TvApp() {
   useEffect(() => {
     const tick = () =>
       setClock(
-        new Intl.DateTimeFormat("en-US", {
+        new Intl.DateTimeFormat(lang === "bn" ? "bn-BD" : "en-US", {
           timeZone: "Asia/Dhaka",
           hour: "numeric",
           minute: "2-digit",
@@ -247,7 +249,7 @@ export default function TvApp() {
     tick();
     const id = setInterval(tick, 30000);
     return () => clearInterval(id);
-  }, []);
+  }, [lang]);
 
   const channels = useMemo(() => data?.channels ?? [], [data]);
   const current = useMemo(
@@ -766,9 +768,9 @@ export default function TvApp() {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-zinc-950 px-6 text-center text-white">
         <Tv className="h-12 w-12 text-red-500" />
-        <p className="text-lg font-semibold">Could not load the channel list</p>
+        <p className="text-lg font-semibold">{t("Could not load the channel list")}</p>
         <p className="text-sm text-zinc-400">
-          Check your internet connection and try again.
+          {t("Check your internet connection and try again.")}
         </p>
         <button
           onClick={() => {
@@ -777,7 +779,7 @@ export default function TvApp() {
           }}
           className="rounded-full bg-red-600 px-6 py-2.5 text-sm font-semibold hover:bg-red-500"
         >
-          Retry
+          {t("Retry")}
         </button>
       </div>
     );
@@ -793,7 +795,7 @@ export default function TvApp() {
           N<span className="text-red-500">Box</span> TV
         </p>
         <p className="flex items-center gap-2 text-sm text-zinc-400">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading all channels…
+          <Loader2 className="h-4 w-4 animate-spin" /> {t("Loading all channels…")}
         </p>
       </div>
     );
@@ -812,10 +814,27 @@ export default function TvApp() {
               N<span className="text-red-500">Box</span> TV
             </p>
             <p className="text-[11px] text-zinc-400">
-              {data.total} channels · Bangla + Indian + International
+              {data.total} {t("channels")} · {t("Bangla + International")}
             </p>
           </div>
           <div className="ml-auto flex items-center gap-3">
+            {/* language toggle: Bangla (default) / English */}
+            <span className="flex shrink-0 items-center rounded-full bg-white/5 p-1 text-xs font-bold">
+              <button
+                onClick={() => setLang("bn")}
+                aria-pressed={lang === "bn"}
+                className={`rounded-full px-2.5 py-1 transition ${lang === "bn" ? "bg-red-600 text-white" : "text-zinc-400 hover:text-white"}`}
+              >
+                বাংলা
+              </button>
+              <button
+                onClick={() => setLang("en")}
+                aria-pressed={lang === "en"}
+                className={`rounded-full px-2.5 py-1 transition ${lang === "en" ? "bg-red-600 text-white" : "text-zinc-400 hover:text-white"}`}
+              >
+                EN
+              </button>
+            </span>
             <span className="hidden items-center gap-1.5 rounded-full bg-red-600/15 px-3 py-1 text-xs font-semibold text-red-400 sm:flex">
               <Radio className="h-3.5 w-3.5" /> LIVE
             </span>
@@ -864,7 +883,7 @@ export default function TvApp() {
                       : "bg-white/5 text-zinc-300 hover:bg-white/10"
                   }`}
                 >
-                  {cat.label}
+                  {t(cat.label)}
                   <span
                     className={`ml-1.5 text-xs ${active ? "text-white/80" : "text-zinc-500"}`}
                   >
@@ -891,7 +910,7 @@ export default function TvApp() {
                 ref={searchRef}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search channels — type a name or number…"
+                placeholder={t("Search channels — type a name or number…")}
                 className="w-full rounded-full border border-white/10 bg-white/5 py-2.5 pl-10 pr-4 text-sm outline-none placeholder:text-zinc-500 focus:border-red-500"
               />
             </form>
@@ -903,33 +922,33 @@ export default function TvApp() {
                   ? "bg-emerald-600 text-white"
                   : "bg-white/5 text-zinc-300 hover:bg-white/10"
               }`}
-              title="Hide channels that did not play on this device"
+              title={t("Hide channels that did not play on this device")}
             >
               <span
                 className={`h-2 w-2 rounded-full ${onlyWorking ? "bg-white" : "bg-zinc-500"}`}
               />
-              Working channels only
+              {t("Working channels only")}
             </button>
             <button
               onClick={openGuide}
               className="flex shrink-0 items-center gap-2 rounded-full bg-white/5 px-4 py-2.5 text-sm font-semibold text-zinc-200 transition hover:bg-white/10"
-              title="TV Guide (G)"
+              title={t("TV Guide (G)")}
             >
-              <LayoutGrid className="h-4 w-4" /> GUIDE
+              <LayoutGrid className="h-4 w-4" /> {t("GUIDE")}
             </button>
             <button
               onClick={toggleTvFullscreen}
               className="flex shrink-0 items-center gap-2 rounded-full bg-white/5 px-4 py-2.5 text-sm font-semibold text-zinc-200 transition hover:bg-white/10"
-              title="TV Mode — fullscreen"
+              title={t("TV Mode — fullscreen")}
             >
-              <MonitorPlay className="h-4 w-4" /> TV Mode
+              <MonitorPlay className="h-4 w-4" /> {t("TV Mode")}
             </button>
             <button
               onClick={() => setRemoteOpen(true)}
               className="flex shrink-0 items-center gap-2 rounded-full bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-500"
-              title="Set-top box remote"
+              title={t("Set-top box remote")}
             >
-              <Tv className="h-4 w-4" /> Remote
+              <Tv className="h-4 w-4" /> {t("Remote")}
             </button>
           </div>
         </div>
@@ -985,7 +1004,7 @@ export default function TvApp() {
                       {overlay.name}
                     </p>
                     <p className="truncate text-xs text-zinc-400">
-                      {CATEGORY_LABEL[overlay.category]}
+                      {t(CATEGORY_LABEL[overlay.category])}
                       {overlay.country ? ` · ${overlay.country}` : ""}
                       {overlay.streamType === "youtube"
                         ? " · YouTube Live"
@@ -1038,7 +1057,7 @@ export default function TvApp() {
                   </p>
                   {typedError && (
                     <p className="mt-1 text-xs text-red-200">
-                      No channel on this number
+                      {t("No channel on this number")}
                     </p>
                   )}
                 </div>
@@ -1049,20 +1068,20 @@ export default function TvApp() {
                 <div
                   className="absolute inset-0 z-40 flex flex-col bg-zinc-950/95 backdrop-blur"
                   role="dialog"
-                  aria-label="TV Guide"
+                  aria-label={t("TV Guide")}
                 >
                   <div className="flex items-center gap-3 px-4 py-3 sm:px-6">
                     <LayoutGrid className="h-6 w-6 text-red-500" />
-                    <p className="text-lg font-extrabold">TV Guide</p>
+                    <p className="text-lg font-extrabold">{t("TV Guide")}</p>
                     <span className="hidden text-xs text-zinc-400 sm:block">
-                      ↑↓←→ select · Enter watch · Esc close
+                      {t("↑↓←→ select · Enter watch · Esc close")}
                     </span>
                     <span className="ml-auto text-sm font-semibold text-zinc-300">
                       {clock}
                     </span>
                     <button
                       onClick={() => setGuideOpen(false)}
-                      aria-label="Close guide"
+                      aria-label={t("Close guide")}
                       className="rounded-full bg-white/10 p-2 hover:bg-white/20"
                     >
                       <X className="h-4 w-4" />
@@ -1086,7 +1105,7 @@ export default function TvApp() {
                         }}
                         className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-red-400 ${guideView === cat.key ? "bg-red-600 text-white" : "bg-white/5 text-zinc-300 hover:bg-white/10"}`}
                       >
-                        {cat.label}
+                        {t(cat.label)}
                       </button>
                     ))}
                     <label className="relative ml-auto hidden shrink-0 sm:block">
@@ -1098,7 +1117,7 @@ export default function TvApp() {
                           setGuideFocus(0);
                           setGuideVisible(PAGE_SIZE);
                         }}
-                        placeholder="Search in guide…"
+                        placeholder={t("Search in guide…")}
                         className="w-48 rounded-full border border-white/10 bg-white/5 py-2 pl-9 pr-3 text-sm outline-none placeholder:text-zinc-500 focus:border-red-500"
                       />
                     </label>
@@ -1137,7 +1156,7 @@ export default function TvApp() {
                                 {channel.name}
                               </span>
                               <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
-                                {CATEGORY_LABEL[channel.category]}
+                                {t(CATEGORY_LABEL[channel.category])}
                                 {channel.streamType === "youtube" ? (
                                   <span className="rounded bg-red-600/25 px-1.5 py-0.5 font-semibold text-red-300">
                                     YouTube
@@ -1156,7 +1175,7 @@ export default function TvApp() {
                     </div>
                     {guideChannels.length === 0 && (
                       <p className="py-12 text-center text-sm text-zinc-500">
-                        No channels in this list
+                        {t("No channels in this list")}
                       </p>
                     )}
                     {guideVisible < guideChannels.length && (
@@ -1164,8 +1183,8 @@ export default function TvApp() {
                         onClick={() => setGuideVisible((v) => v + PAGE_SIZE)}
                         className="mx-auto mt-4 flex items-center gap-2 rounded-full bg-white/10 px-5 py-2.5 text-sm font-semibold hover:bg-white/20"
                       >
-                        Show more channels (
-                        {guideChannels.length - guideVisible} left)
+                        {t("Show more channels")} (
+                        {guideChannels.length - guideVisible} {t("left")})
                       </button>
                     )}
                   </div>
@@ -1177,19 +1196,19 @@ export default function TvApp() {
                 <div
                   className="absolute inset-y-0 right-0 z-40 flex w-[86%] max-w-sm flex-col border-l border-white/10 bg-zinc-950/92 shadow-2xl backdrop-blur"
                   role="dialog"
-                  aria-label="Channel list"
+                  aria-label={t("Channel list")}
                 >
                   <div className="flex items-center gap-2 px-4 py-3">
                     <ListVideo className="h-5 w-5 text-red-500" />
                     <p className="font-extrabold">
-                      {CATEGORY_LABEL[current.category]} channels
+                      {t(CATEGORY_LABEL[current.category])} {t("channels")}
                     </p>
                     <span className="text-xs text-zinc-500">
-                      {listChannels.length} channels
+                      {listChannels.length} {t("channels")}
                     </span>
                     <button
                       onClick={() => setListOpen(false)}
-                      aria-label="Close list"
+                      aria-label={t("Close list")}
                       className="ml-auto rounded-full bg-white/10 p-2 hover:bg-white/20"
                     >
                       <X className="h-4 w-4" />
@@ -1240,7 +1259,7 @@ export default function TvApp() {
                     })}
                   </div>
                   <p className="px-4 py-2 text-center text-[11px] text-zinc-500">
-                    ↑↓ select · Enter watch · Esc close
+                    {t("↑↓ select · Enter watch · Esc close")}
                   </p>
                 </div>
               )}
@@ -1251,7 +1270,7 @@ export default function TvApp() {
                   className="absolute inset-0 z-40 flex items-end justify-center bg-black/50 sm:items-center"
                   onClick={() => setMenuOpen(false)}
                   role="dialog"
-                  aria-label="Menu"
+                  aria-label={t("Menu")}
                 >
                   <div
                     className="max-h-[92%] w-full max-w-md overflow-y-auto rounded-t-3xl border border-white/10 bg-zinc-950/95 p-5 shadow-2xl backdrop-blur sm:rounded-3xl"
@@ -1259,20 +1278,20 @@ export default function TvApp() {
                   >
                     <div className="mb-4 flex items-center gap-2">
                       <Menu className="h-5 w-5 text-red-500" />
-                      <p className="text-lg font-extrabold">Menu</p>
+                      <p className="text-lg font-extrabold">{t("Menu")}</p>
                       <span className="ml-auto text-sm text-zinc-400">
                         {clock}
                       </span>
                       <button
                         onClick={() => setMenuOpen(false)}
-                        aria-label="Close menu"
+                        aria-label={t("Close menu")}
                         className="rounded-full bg-white/10 p-2 hover:bg-white/20"
                       >
                         <X className="h-4 w-4" />
                       </button>
                     </div>
                     <p className="mb-2 text-xs font-bold uppercase tracking-wide text-zinc-500">
-                      Quality — Best means the highest resolution
+                      {t("Quality — Best means the highest resolution")}
                     </p>
                     <div className="mb-5 flex flex-wrap gap-2">
                       {(
@@ -1295,18 +1314,17 @@ export default function TvApp() {
                             }
                             className={`rounded-full px-4 py-2 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-red-400 disabled:opacity-30 ${String(quality) === value ? "bg-red-600 text-white" : "bg-white/5 text-zinc-300 hover:bg-white/10"}`}
                           >
-                            {label}
+                            {t(label)}
                           </button>
                         ))}
                       {current.streamType === "youtube" && (
                         <span className="text-xs text-zinc-500">
-                          YouTube sets the quality on YouTube channels (HD
-                          requested)
+                          {t("YouTube sets the quality on YouTube channels (HD requested)")}
                         </span>
                       )}
                     </div>
                     <p className="mb-2 text-xs font-bold uppercase tracking-wide text-zinc-500">
-                      Screen (Aspect)
+                      {t("Screen (Aspect)")}
                     </p>
                     <div className="mb-5 flex gap-2">
                       {(
@@ -1321,12 +1339,12 @@ export default function TvApp() {
                           onClick={() => chooseAspect(value)}
                           className={`rounded-full px-4 py-2 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-red-400 ${aspect === value ? "bg-red-600 text-white" : "bg-white/5 text-zinc-300 hover:bg-white/10"}`}
                         >
-                          {label}
+                          {t(label)}
                         </button>
                       ))}
                     </div>
                     <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-zinc-500">
-                      <Moon className="h-3.5 w-3.5" /> Sleep Timer
+                      <Moon className="h-3.5 w-3.5" /> {t("Sleep Timer")}
                     </p>
                     <div className="mb-5 flex flex-wrap gap-2">
                       {[0, 15, 30, 60].map((m) => (
@@ -1335,13 +1353,13 @@ export default function TvApp() {
                           onClick={() => chooseSleep(m)}
                           className={`rounded-full px-4 py-2 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-red-400 ${sleepMinutes === m ? "bg-red-600 text-white" : "bg-white/5 text-zinc-300 hover:bg-white/10"}`}
                         >
-                          {m === 0 ? "Off" : `${m} min`}
+                          {m === 0 ? t("Off") : `${m} ${t("min")}`}
                         </button>
                       ))}
                       {sleepEndsAt && (
                         <span className="self-center text-xs text-zinc-500">
-                          Turns off at{" "}
-                          {new Intl.DateTimeFormat("en-US", {
+                          {t("Turns off at")}{" "}
+                          {new Intl.DateTimeFormat(lang === "bn" ? "bn-BD" : "en-US", {
                             timeZone: "Asia/Dhaka",
                             hour: "numeric",
                             minute: "2-digit",
@@ -1356,7 +1374,7 @@ export default function TvApp() {
                         aria-pressed={onlyWorking}
                         className={`rounded-2xl px-4 py-3 text-sm font-semibold ${onlyWorking ? "bg-emerald-600 text-white" : "bg-white/5 text-zinc-200 hover:bg-white/10"}`}
                       >
-                        Working channels only {onlyWorking ? "On" : "Off"}
+                        {t("Working channels only")} {onlyWorking ? t("On") : t("Off")}
                       </button>
                       <button
                         onClick={() => {
@@ -1367,19 +1385,19 @@ export default function TvApp() {
                         }}
                         className="flex items-center justify-center gap-2 rounded-2xl bg-white/5 px-4 py-3 text-sm font-semibold text-zinc-200 hover:bg-white/10"
                       >
-                        <Download className="h-4 w-4" /> App Install
+                        <Download className="h-4 w-4" /> {t("App Install")}
                       </button>
                       <button
                         onClick={requestFullscreen}
                         className="flex items-center justify-center gap-2 rounded-2xl bg-red-600 px-4 py-3 text-sm font-bold text-white hover:bg-red-500"
                       >
-                        <MonitorPlay className="h-4 w-4" /> TV Mode
+                        <MonitorPlay className="h-4 w-4" /> {t("TV Mode")}
                       </button>
                       <button
                         onClick={powerOff}
                         className="flex items-center justify-center gap-2 rounded-2xl bg-white/5 px-4 py-3 text-sm font-semibold text-red-400 hover:bg-white/10"
                       >
-                        <Power className="h-4 w-4" /> Power off
+                        <Power className="h-4 w-4" /> {t("Power off")}
                       </button>
                     </div>
                   </div>
@@ -1391,7 +1409,7 @@ export default function TvApp() {
                 <button
                   onClick={wake}
                   className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black text-center"
-                  aria-label="Turn TV on"
+                  aria-label={t("Turn TV on")}
                 >
                   <p className="text-6xl font-extrabold tracking-tight text-zinc-200">
                     {clock}
@@ -1400,8 +1418,8 @@ export default function TvApp() {
                     N<span className="text-red-600">Box</span> TV
                   </p>
                   <p className="mt-4 flex items-center gap-2 text-sm text-zinc-500">
-                    <Power className="h-4 w-4 text-red-500" /> Click, or press
-                    any key, to turn on
+                    <Power className="h-4 w-4 text-red-500" />{" "}
+                    {t("Click, or press any key, to turn on")}
                   </p>
                 </button>
               )}
@@ -1414,16 +1432,16 @@ export default function TvApp() {
                 {current.name}
               </h1>
               <p className="mt-1 text-sm text-zinc-400">
-                {CATEGORY_LABEL[current.category]}
+                {t(CATEGORY_LABEL[current.category])}
                 {current.country ? ` · ${current.country}` : ""}
                 {current.streamType === "youtube"
-                  ? " · Official YouTube Live"
-                  : `${current.quality ? ` · ${current.quality}` : ""} · Quality “Best” means this channel’s highest resolution`}
+                  ? ` · ${t("Official YouTube Live")}`
+                  : `${current.quality ? ` · ${current.quality}` : ""} · ${t("Quality “Best” means this channel’s highest resolution")}`}
               </p>
               <p className="mt-2 hidden text-xs text-zinc-500 lg:block">
-                Like a remote: ↑ ↓ channel, ← → volume, Enter channel list, G
-                Guide, I info, type a number to jump, M mute, F TV Mode, B
-                previous channel, P power
+                {t(
+                  "Like a remote: ↑ ↓ channel, ← → volume, Enter channel list, G Guide, I info, type a number to jump, M mute, F TV Mode, B previous channel, P power",
+                )}
               </p>
             </div>
           </section>
@@ -1431,9 +1449,9 @@ export default function TvApp() {
           {/* channel list */}
           <section className="px-4 pt-4 lg:hidden">
             <p className="pb-2 text-xs text-zinc-500">
-              Showing {Math.min(visible, filtered.length)} / {filtered.length}{" "}
-              channels
-              {hasMore ? " · scroll down for more" : ""}
+              {t("Showing")} {Math.min(visible, filtered.length)} /{" "}
+              {filtered.length} {t("channels")}
+              {hasMore ? ` · ${t("scroll down for more")}` : ""}
             </p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {filtered.slice(0, visible).map((channel) => {
@@ -1468,13 +1486,13 @@ export default function TvApp() {
                           {channel.name}
                         </span>
                         <span className="block truncate text-xs text-zinc-500">
-                          {CATEGORY_LABEL[channel.category]}
+                          {t(CATEGORY_LABEL[channel.category])}
                           {channel.country ? ` · ${channel.country}` : ""}
                         </span>
                       </span>
                       {isOffline && (
                         <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-amber-300">
-                          Not working
+                          {t("Not working")}
                         </span>
                       )}
                       {channel.streamType === "youtube" ? (
@@ -1496,12 +1514,16 @@ export default function TvApp() {
                       onClick={() => toggleFavorite(channel)}
                       aria-label={
                         isFav
-                          ? `Remove ${channel.name} from favorites`
-                          : `Add ${channel.name} to favorites`
+                          ? t("Remove {name} from favorites", {
+                              name: channel.name,
+                            })
+                          : t("Add {name} to favorites", {
+                              name: channel.name,
+                            })
                       }
                       aria-pressed={isFav}
                       title={
-                        isFav ? "Remove from favorites" : "Add to favorites"
+                        isFav ? t("Remove from favorites") : t("Add to favorites")
                       }
                       className={`absolute bottom-2 right-2 shrink-0 rounded-full p-2 transition hover:bg-white/10 ${isFav ? "text-red-500" : "text-zinc-500 hover:text-red-400"}`}
                     >
@@ -1520,26 +1542,28 @@ export default function TvApp() {
                   <>
                     <Heart className="mx-auto mb-3 h-8 w-8 text-zinc-600" />
                     <p className="font-medium text-zinc-400">
-                      No favorite channels yet
+                      {t("No favorite channels yet")}
                     </p>
                     <p className="mt-1">
-                      Tap the ♥ button on any channel and it will be saved here
-                      for one-tap access later.
+                      {t(
+                        "Tap the ♥ button on any channel and it will be saved here for one-tap access later.",
+                      )}
                     </p>
                   </>
                 ) : category === "Recent" && !search ? (
                   <>
                     <Clock className="mx-auto mb-3 h-8 w-8 text-zinc-600" />
                     <p className="font-medium text-zinc-400">
-                      Nothing watched yet
+                      {t("Nothing watched yet")}
                     </p>
                     <p className="mt-1">
-                      Start watching and your last 20 channels will appear here
-                      automatically.
+                      {t(
+                        "Start watching and your last 20 channels will appear here automatically.",
+                      )}
                     </p>
                   </>
                 ) : (
-                  <p>No channels found. Try another name.</p>
+                  <p>{t("No channels found. Try another name.")}</p>
                 )}
               </div>
             )}
@@ -1548,19 +1572,17 @@ export default function TvApp() {
                 ref={sentinelRef}
                 className="flex items-center justify-center gap-2 py-5 text-sm text-zinc-500"
               >
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading more
-                channels…
+                <Loader2 className="h-4 w-4 animate-spin" />{" "}
+                {t("Loading more channels…")}
               </div>
             )}
           </section>
         </div>
 
         <footer className="px-4 pt-8 text-center text-xs leading-relaxed text-zinc-600 lg:px-0">
-          Channels come from publicly available free streams (iptv-org) and the
-          official YouTube Live of major Bangla/Indian channels — there are no
-          paid/premium channels here. A stream may be down, blocked in your
-          area, or a YouTube channel may not be live at that moment; resolution
-          depends on each channel’s own source.
+          {t(
+            "Channels come from publicly available free streams (iptv-org) and the official YouTube Live of major channels — there are no paid/premium channels here. A stream may be down, blocked in your area, or a YouTube channel may not be live at that moment; resolution depends on each channel’s own source.",
+          )}
         </footer>
       </main>
       {/* mobile bottom navigation */}
@@ -1627,7 +1649,7 @@ export default function TvApp() {
                     : "none"
                 }
               />
-              {item.label}
+              {t(item.label)}
             </button>
           ))}
         </div>
@@ -1639,7 +1661,7 @@ export default function TvApp() {
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"
           onClick={() => setRemoteOpen(false)}
           role="dialog"
-          aria-label="Remote"
+          aria-label={t("Remote")}
         >
           <div
             className="max-h-[92vh] w-full max-w-[320px] overflow-y-auto rounded-4xl border border-white/10 bg-zinc-900 p-5 shadow-2xl"
@@ -1647,11 +1669,11 @@ export default function TvApp() {
           >
             <div className="mb-4 flex items-center justify-between">
               <p className="flex items-center gap-2 font-bold">
-                <Tv className="h-5 w-5 text-red-500" /> Remote
+                <Tv className="h-5 w-5 text-red-500" /> {t("Remote")}
               </p>
               <button
                 onClick={() => setRemoteOpen(false)}
-                aria-label="Remote Power off"
+                aria-label={t("Remote Power off")}
                 className="rounded-full bg-white/10 p-2 hover:bg-white/20"
               >
                 <X className="h-4 w-4" />
@@ -1664,7 +1686,7 @@ export default function TvApp() {
               </p>
               <p className="mt-1 truncate text-xs text-zinc-400">
                 {typed
-                  ? "Typing a number… press Go or wait a moment"
+                  ? t("Typing a number… press Go or wait a moment")
                   : current.name}
               </p>
             </div>
@@ -1683,9 +1705,9 @@ export default function TvApp() {
                 onClick={goBack}
                 disabled={!canBack}
                 className="flex flex-col items-center justify-center rounded-2xl bg-white/[0.07] py-2 text-xs font-semibold hover:bg-white/15 disabled:opacity-30"
-                title="Back to previous channel"
+                title={t("Back to previous channel")}
               >
-                <Undo2 className="h-5 w-5" /> Back
+                <Undo2 className="h-5 w-5" /> {t("Back")}
               </button>
               <button
                 onClick={() => handleDigit("0")}
@@ -1703,26 +1725,26 @@ export default function TvApp() {
                 disabled={!typed}
                 className="rounded-2xl bg-red-600 py-3 text-sm font-bold hover:bg-red-500 disabled:opacity-30"
               >
-                Go
+                {t("Go")}
               </button>
             </div>
 
             <div className="mt-3 grid grid-cols-2 gap-2">
               <div className="rounded-2xl bg-white/5 p-2">
                 <p className="pb-1 text-center text-[11px] font-semibold text-zinc-400">
-                  Channel
+                  {t("Channel")}
                 </p>
                 <div className="flex gap-2">
                   <button
                     onClick={() => step(-1)}
-                    aria-label="Previous channel (CH -)"
+                    aria-label={t("Previous channel (CH -)")}
                     className="flex flex-1 items-center justify-center rounded-xl bg-white/10 py-2.5 hover:bg-white/20"
                   >
                     <ChevronDown className="h-5 w-5" />
                   </button>
                   <button
                     onClick={() => step(1)}
-                    aria-label="Next channel (CH +)"
+                    aria-label={t("Next channel (CH +)")}
                     className="flex flex-1 items-center justify-center rounded-xl bg-white/10 py-2.5 hover:bg-white/20"
                   >
                     <ChevronUp className="h-5 w-5" />
@@ -1731,19 +1753,19 @@ export default function TvApp() {
               </div>
               <div className="rounded-2xl bg-white/5 p-2">
                 <p className="pb-1 text-center text-[11px] font-semibold text-zinc-400">
-                  Volume {muted ? "Muted" : `${Math.round(volume * 100)}%`}
+                  {t("Volume")} {muted ? t("Muted") : `${Math.round(volume * 100)}%`}
                 </p>
                 <div className="flex gap-2">
                   <button
                     onClick={() => adjustVolume(-0.1)}
-                    aria-label="Volume down (VOL -)"
+                    aria-label={t("Volume down (VOL -)")}
                     className="flex flex-1 items-center justify-center rounded-xl bg-white/10 py-2.5 hover:bg-white/20"
                   >
                     <ChevronDown className="h-5 w-5" />
                   </button>
                   <button
                     onClick={() => adjustVolume(0.1)}
-                    aria-label="Volume up (VOL +)"
+                    aria-label={t("Volume up (VOL +)")}
                     className="flex flex-1 items-center justify-center rounded-xl bg-white/10 py-2.5 hover:bg-white/20"
                   >
                     <ChevronUp className="h-5 w-5" />
@@ -1762,7 +1784,7 @@ export default function TvApp() {
                 ) : (
                   <Volume2 className="h-5 w-5" />
                 )}
-                {muted ? "Unmute" : "Mute"}
+                {muted ? t("Unmute") : t("Mute")}
               </button>
               <button
                 onClick={() => toggleFavorite(current)}
@@ -1773,21 +1795,21 @@ export default function TvApp() {
                   className="h-5 w-5"
                   fill={isFavoriteChannel(current) ? "currentColor" : "none"}
                 />
-                Favorite
+                {t("Favorite")}
               </button>
               <div className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold">
                 <span className="flex items-center gap-1.5 text-red-500">
                   <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />
                   LIVE
                 </span>
-                Live TV
+                {t("Live TV")}
               </div>
               <button
                 onClick={requestFullscreen}
                 className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold hover:bg-white/15"
               >
                 <Maximize className="h-5 w-5" />
-                Fullscreen
+                {t("Fullscreen")}
               </button>
             </div>
             <div className="mt-3 grid grid-cols-4 gap-2">
@@ -1801,7 +1823,7 @@ export default function TvApp() {
                 onClick={openList}
                 className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold hover:bg-white/15"
               >
-                <ListVideo className="h-5 w-5" /> List
+                <ListVideo className="h-5 w-5" /> {t("List")}
               </button>
               <button
                 onClick={() => {
@@ -1810,13 +1832,13 @@ export default function TvApp() {
                 }}
                 className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold hover:bg-white/15"
               >
-                <Menu className="h-5 w-5" /> MENU
+                <Menu className="h-5 w-5" /> {t("MENU")}
               </button>
               <button
                 onClick={powerOff}
                 className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold text-red-400 hover:bg-white/15"
               >
-                <Power className="h-5 w-5" /> Power
+                <Power className="h-5 w-5" /> {t("Power")}
               </button>
             </div>
           </div>

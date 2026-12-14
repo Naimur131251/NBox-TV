@@ -22,6 +22,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import type { Channel } from "@/lib/types";
+import { useLang } from "@/lib/i18n";
 
 export type QualityMode = "best" | "auto" | number; // number = height, e.g. 720
 export type AspectMode = "fit" | "fill" | "stretch";
@@ -87,6 +88,7 @@ export default function Player({
   onChannelFailed,
   onChannelPlaying,
 }: Props) {
+  const { lang, t } = useLang();
   const videoRef = useRef<HTMLVideoElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -161,8 +163,12 @@ export default function Player({
     // Fallback chain: direct primary -> proxy primary -> direct
     // alternate -> proxy alternate -> ... (up to 3 stream URLs).
     // Free streams die often; one dead URL must not kill the channel.
-    const streamUrls = [channel.streamUrl];
-    const proxyUrls = [channel.proxyUrl];
+    const streamUrls = channel.streamUrls?.length
+      ? channel.streamUrls
+      : [channel.streamUrl];
+    const proxyUrls = channel.proxyUrls?.length
+      ? channel.proxyUrls
+      : [channel.proxyUrl];
     const attempts: { url: string; proxy: boolean }[] = [];
     streamUrls.forEach((u, i) => {
       // Browsers block http:// streams on https:// pages (mixed
@@ -473,11 +479,11 @@ export default function Player({
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/40">
           <Loader2 className="h-10 w-10 animate-spin text-red-500" />
           <p className="text-sm text-white/90">
-            {channel.number} · {channel.name} is loading…
+            {channel.number} · {channel.name} {t("is loading…")}
           </p>
           {attempt.total > 1 && attempt.i > 1 && (
             <p className="text-xs text-white/60">
-              Opening channel… (attempt {attempt.i}/{attempt.total})
+              {t("Opening channel…")} ({t("attempt")} {attempt.i}/{attempt.total})
             </p>
           )}
         </div>
@@ -488,12 +494,12 @@ export default function Player({
         <button
           onClick={startPlay}
           className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/60"
-          aria-label="Play"
+          aria-label={t("Play")}
         >
           <span className="flex h-20 w-20 items-center justify-center rounded-full bg-red-600 shadow-lg shadow-red-900/50">
             <Play className="ml-1 h-10 w-10 text-white" fill="currentColor" />
           </span>
-          <span className="text-sm font-medium text-white">Click to watch</span>
+          <span className="text-sm font-medium text-white">{t("Click to watch")}</span>
         </button>
       )}
 
@@ -501,25 +507,29 @@ export default function Player({
       {displayStatus === "error" && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-zinc-950/90 px-6 text-center">
           <p className="text-lg font-semibold text-white">
-            This channel is not available right now
+            {t("This channel is not available right now")}
           </p>
           <p className="max-w-sm text-sm text-zinc-400">
             {isYouTube
-              ? `${channel.name}'s YouTube live may not be on right now — many channels only go live during programmes or news bulletins. Try again, or go to the next channel.`
-              : `${channel.name}'s stream may be down, or it may not be available in your area. Try again, or go to the next channel.`}
+              ? lang === "bn"
+                ? `${channel.name}-এর YouTube live এখন চালু নাও থাকতে পারে — অনেক চ্যানেল শুধু অনুষ্ঠান বা খবরের সময় live হয়। আবার চেষ্টা করুন, না হলে পরের চ্যানেলে যান।`
+                : `${channel.name}'s YouTube live may not be on right now — many channels only go live during programmes or news bulletins. Try again, or go to the next channel.`
+              : lang === "bn"
+                ? `${channel.name}-এর stream এখন বন্ধ থাকতে পারে, অথবা আপনার এলাকা থেকে দেখা যাচ্ছে না। আবার চেষ্টা করুন, না হলে পরের চ্যানেলে যান।`
+                : `${channel.name}'s stream may be down, or it may not be available in your area. Try again, or go to the next channel.`}
           </p>
           <div className="flex gap-3">
             <button
               onClick={() => setRetryNonce((n) => n + 1)}
               className="flex items-center gap-2 rounded-full bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-500"
             >
-              <RotateCcw className="h-4 w-4" /> Retry
+              <RotateCcw className="h-4 w-4" /> {t("Retry")}
             </button>
             <button
               onClick={onNext}
               className="flex items-center gap-2 rounded-full bg-white/10 px-5 py-2.5 text-sm font-semibold text-white hover:bg-white/20"
             >
-              Next channel <SkipForward className="h-4 w-4" />
+              {t("Next channel")} <SkipForward className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -534,7 +544,7 @@ export default function Player({
           }}
           className="absolute bottom-20 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-lg hover:bg-red-500"
         >
-          <VolumeX className="h-4 w-4" /> Turn sound on
+          <VolumeX className="h-4 w-4" /> {t("Turn sound on")}
         </button>
       )}
 
@@ -545,8 +555,8 @@ export default function Player({
         <button
           onClick={onPrev}
           className="rounded-full p-2 text-white hover:bg-white/15"
-          aria-label="Previous channel"
-          title="Previous channel"
+          aria-label={t("Previous channel")}
+          title={t("Previous channel")}
         >
           <SkipBack className="h-5 w-5" />
         </button>
@@ -554,8 +564,8 @@ export default function Player({
         <button
           onClick={onNext}
           className="rounded-full p-2 text-white hover:bg-white/15"
-          aria-label="Next channel"
-          title="Next channel"
+          aria-label={t("Next channel")}
+          title={t("Next channel")}
         >
           <SkipForward className="h-5 w-5" />
         </button>
@@ -563,7 +573,7 @@ export default function Player({
         <button
           onClick={() => onMutedChange(!muted)}
           className="rounded-full p-2 text-white hover:bg-white/15"
-          aria-label={muted ? "Unmute" : "Mute"}
+          aria-label={muted ? t("Unmute") : t("Mute")}
         >
           {muted || volume === 0 ? (
             <VolumeX className="h-5 w-5" />
@@ -584,14 +594,14 @@ export default function Player({
               if (v > 0 && muted) onMutedChange(false);
             }}
             className="hidden w-20 accent-red-500 sm:block"
-            aria-label="Volume"
+            aria-label={t("Volume")}
           />
         )}
 
         <button
           onClick={onInfo}
           className="min-w-22.5 flex-1 px-2 text-left"
-          title="Channel info (I)"
+          title={t("Channel info (I)")}
         >
           <p className="truncate text-sm font-semibold text-white">
             <span className="mr-2 rounded bg-red-600 px-1.5 py-0.5 text-xs font-bold">
@@ -601,7 +611,7 @@ export default function Player({
           </p>
           {autoFallback && (
             <p className="truncate text-[11px] text-amber-300">
-              Slow network — quality switched to Auto
+              {t("Slow network — quality switched to Auto")}
             </p>
           )}
         </button>
@@ -611,11 +621,11 @@ export default function Player({
             value={String(quality)}
             onChange={(e) => handleQualitySelect(e.target.value)}
             className="rounded-full bg-white/10 px-2 py-1.5 text-xs font-medium text-white outline-none [&>option]:text-black"
-            aria-label="Quality"
-            title="Quality — Best means the highest resolution"
+            aria-label={t("Quality")}
+            title={t("Quality — Best means the highest resolution")}
           >
-            <option value="best">Best</option>
-            <option value="auto">Auto</option>
+            <option value="best">{t("Best")}</option>
+            <option value="auto">{t("Auto")}</option>
             {levels.map((h) => (
               <option key={h} value={h}>
                 {h}p
@@ -627,8 +637,8 @@ export default function Player({
           <button
             onClick={togglePip}
             className="hidden rounded-full p-2 text-white hover:bg-white/15 sm:block"
-            aria-label="Picture in picture"
-            title="Picture in picture (PiP)"
+            aria-label={t("Picture in picture")}
+            title={t("Picture in picture (PiP)")}
           >
             <PictureInPicture2 className="h-5 w-5" />
           </button>
@@ -637,17 +647,17 @@ export default function Player({
           onClick={onBack}
           disabled={!canBack}
           className="hidden rounded-full p-2 text-white hover:bg-white/15 disabled:opacity-30 sm:block"
-          aria-label="Back to previous channel"
-          title="Back to previous channel (Back)"
+          aria-label={t("Back to previous channel")}
+          title={t("Back to previous channel (Back)")}
         >
           <Undo2 className="h-5 w-5" />
         </button>
         <button
           onClick={onToggleFavorite}
           className={`hidden rounded-full p-2 hover:bg-white/15 sm:block ${isFavorite ? "text-red-500" : "text-white"}`}
-          aria-label={isFavorite ? "Remove from favorites" : "Add to favorites"}
+          aria-label={isFavorite ? t("Remove from favorites") : t("Add to favorites")}
           aria-pressed={!!isFavorite}
-          title={isFavorite ? "Remove from favorites" : "Add to favorites"}
+          title={isFavorite ? t("Remove from favorites") : t("Add to favorites")}
         >
           <Heart
             className="h-5 w-5"
@@ -657,50 +667,50 @@ export default function Player({
         <button
           onClick={onOpenRemote}
           className="rounded-full p-2 text-white hover:bg-white/15"
-          aria-label="Open remote"
-          title="Remote"
+          aria-label={t("Open remote")}
+          title={t("Remote")}
         >
           <Tv className="h-5 w-5" />
         </button>
         <button
           onClick={onOpenList}
           className="rounded-full p-2 text-white hover:bg-white/15"
-          aria-label="Channel list (OK)"
-          title="Channel list (Enter/OK)"
+          aria-label={t("Channel list (OK)")}
+          title={t("Channel list (Enter/OK)")}
         >
           <ListVideo className="h-5 w-5" />
         </button>
         <button
           onClick={onGuide}
           className="flex items-center gap-1 rounded-full px-2.5 py-2 text-xs font-bold text-white hover:bg-white/15"
-          aria-label="TV Guide (G)"
-          title="TV Guide (G)"
+          aria-label={t("TV Guide (G)")}
+          title={t("TV Guide (G)")}
         >
           <LayoutGrid className="h-5 w-5" />
-          <span className="hidden xl:inline">GUIDE</span>
+          <span className="hidden xl:inline">{t("GUIDE")}</span>
         </button>
         <button
           onClick={onInfo}
           className="hidden rounded-full p-2 text-white hover:bg-white/15 sm:block"
-          aria-label="Channel info (I)"
-          title="Channel info (I)"
+          aria-label={t("Channel info (I)")}
+          title={t("Channel info (I)")}
         >
           <Info className="h-5 w-5" />
         </button>
         <button
           onClick={onMenu}
           className="flex items-center gap-1 rounded-full px-2.5 py-2 text-xs font-bold text-white hover:bg-white/15"
-          aria-label="Menu"
-          title="Menu — quality, screen, sleep timer"
+          aria-label={t("Menu")}
+          title={t("Menu — quality, screen, sleep timer")}
         >
           <Menu className="h-5 w-5" />
-          <span className="hidden xl:inline">MENU</span>
+          <span className="hidden xl:inline">{t("MENU")}</span>
         </button>
         <button
           onClick={toggleFullscreen}
           className="flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-2 text-xs font-bold text-white hover:bg-red-500"
-          aria-label="TV Mode — fullscreen"
-          title="TV Mode — fullscreen (F)"
+          aria-label={t("TV Mode — fullscreen")}
+          title={t("TV Mode — fullscreen (F)")}
         >
           <MonitorPlay className="h-5 w-5" />
           <span className="hidden xl:inline">TV</span>
@@ -708,8 +718,8 @@ export default function Player({
         <button
           onClick={onPower}
           className="rounded-full p-2 text-red-400 hover:bg-white/15"
-          aria-label="Power off (P)"
-          title="Power off (P)"
+          aria-label={t("Power off (P)")}
+          title={t("Power off (P)")}
         >
           <Power className="h-5 w-5" />
         </button>

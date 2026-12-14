@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { Download, RefreshCw, Share, X } from "lucide-react";
+import { useLang } from "@/lib/i18n";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -40,6 +41,7 @@ function isIos(): boolean {
 }
 
 export default function Pwa() {
+  const { lang, t } = useLang();
   const [installEvent, setInstallEvent] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [showIosHint, setShowIosHint] = useState(false);
@@ -135,17 +137,17 @@ export default function Pwa() {
       <div className="fixed bottom-20 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-3 rounded-2xl border border-white/10 bg-zinc-900/95 px-4 py-3 shadow-2xl backdrop-blur lg:bottom-6">
         <RefreshCw className="h-5 w-5 shrink-0 text-red-500" />
         <p className="flex-1 text-sm text-white">
-          A new version of NBox TV is available
+          {t("A new version of NBox TV is available")}
         </p>
         <button
           onClick={() => window.location.reload()}
           className="shrink-0 rounded-full bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-500"
         >
-          Refresh
+          {t("Refresh")}
         </button>
         <button
           onClick={() => setUpdateReady(false)}
-          aria-label="Close"
+          aria-label={t("Close")}
           className="shrink-0 rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
         >
           <X className="h-4 w-4" />
@@ -166,17 +168,28 @@ export default function Pwa() {
       />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold text-white">
-          Install the NBox TV app
+          {t("Install the NBox TV app")}
         </p>
         <p className="text-xs text-zinc-400">
           {showIosHint ? (
             <>
-              Tap Safari&apos;s{" "}
-              <Share className="inline h-3.5 w-3.5 align-[-2px]" /> Share
-              button, then choose &ldquo;Add to Home Screen&rdquo;
+              {lang === "bn" ? (
+                <>
+                  Safari-র{" "}
+                  <Share className="inline h-3.5 w-3.5 align-[-2px]" /> Share
+                  button চাপুন, তারপর &ldquo;Add to Home Screen&rdquo; বেছে
+                  নিন
+                </>
+              ) : (
+                <>
+                  Tap Safari&apos;s{" "}
+                  <Share className="inline h-3.5 w-3.5 align-[-2px]" /> Share
+                  button, then choose &ldquo;Add to Home Screen&rdquo;
+                </>
+              )}
             </>
           ) : (
-            "Watch TV straight from your home screen, no browser needed"
+            t("Watch TV straight from your home screen, no browser needed")
           )}
         </p>
       </div>
@@ -185,12 +198,12 @@ export default function Pwa() {
           onClick={install}
           className="flex shrink-0 items-center gap-1.5 rounded-full bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-500"
         >
-          <Download className="h-4 w-4" /> Install
+          <Download className="h-4 w-4" /> {t("Install")}
         </button>
       )}
       <button
         onClick={dismiss}
-        aria-label="Close"
+        aria-label={t("Close")}
         className="shrink-0 rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
       >
         <X className="h-4 w-4" />
