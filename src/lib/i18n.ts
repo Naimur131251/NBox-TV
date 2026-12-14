@@ -36,7 +36,6 @@ const BN: Record<string, string> = {
   channels: "চ্যানেল",
   LIVE: "সরাসরি",
   "YouTube Live": "ইউটিউব সরাসরি",
-  proxy: "প্রক্সি",
   "Bangla + International": "বাংলা + আন্তর্জাতিক",
 
   // header / search / tabs row
@@ -156,8 +155,7 @@ const BN: Record<string, string> = {
 
   // player
   "is loading…": "লোড হচ্ছে…",
-  "Opening channel…": "চ্যানেল খোলা হচ্ছে…",
-  attempt: "চেষ্টা",
+  "Retrying…": "আবার চেষ্টা হচ্ছে…",
   "Click to watch": "দেখতে চাপ দিন",
   Play: "চালু করুন",
   "This channel is not available right now": "এই চ্যানেলটি এখন চলছে না",

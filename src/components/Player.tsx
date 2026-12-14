@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 import {
   Heart,
@@ -54,6 +54,8 @@ interface Props {
   onPower?: () => void;
   onOpenList?: () => void;
   onToggleFullscreen?: () => void;
+  /** Keep controls visible (menu/guide/list/remote overlay open) */
+  controlsPinned?: boolean;
   /** All stream fallbacks failed for this channel (by name) */
   onChannelFailed?: (name: string) => void;
   /** This channel is actually playing (by name) */
@@ -85,6 +87,7 @@ export default function Player({
   onPower,
   onOpenList,
   onToggleFullscreen,
+  controlsPinned = false,
   onChannelFailed,
   onChannelPlaying,
 }: Props) {
@@ -95,6 +98,9 @@ export default function Player({
   const stallRef = useRef(0);
   const qualityRef = useRef<QualityMode>("best");
   const mutedRef = useRef(muted);
+  const volumeRef = useRef(volume);
+  const controlsHoverRef = useRef(false);
+  const controlsPinnedRef = useRef(controlsPinned);
   const youtubeRef = useRef<HTMLIFrameElement>(null);
 
   const [status, setStatus] = useState<"loading" | "playing" | "error">(
@@ -104,7 +110,6 @@ export default function Player({
   const [playBlocked, setPlayBlocked] = useState(false);
   const [levels, setLevels] = useState<number[]>([]); // available heights
   const [resolution, setResolution] = useState<string | null>(null);
-  const [viaProxy, setViaProxy] = useState(false);
   const [autoFallback, setAutoFallback] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
   const [attempt, setAttempt] = useState({ i: 1, total: 1 });
@@ -119,7 +124,9 @@ export default function Player({
 
   useEffect(() => {
     mutedRef.current = muted;
-  }, [muted]);
+    volumeRef.current = volume;
+    controlsPinnedRef.current = controlsPinned;
+  }, [muted, volume, controlsPinned]);
 
   const applyQuality = useCallback((mode: QualityMode) => {
     const hls = hlsRef.current;
@@ -268,7 +275,7 @@ export default function Player({
 
     function load(url: string, isProxy: boolean) {
       if (destroyed) return;
-      setViaProxy(isProxy);
+      void isProxy; // fallback route is internal; no user-facing label
       // Dead/hanging streams must not spin forever: if nothing is
       // actually playing within 15s, move to the next attempt.
       if (attemptTimer) clearTimeout(attemptTimer);
@@ -296,10 +303,14 @@ export default function Player({
           applyQuality(qualityRef.current);
           tryPlay();
         });
-        hls.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
-          const level = hls.levels[data.level];
-          if (level?.width && level?.height) {
-            const r = `${level.width}×${level.height}`;
+        hls.on(Hls.Events.LEVEL_SWITCHED, () => {
+          // Badge always shows the video element's real size
+          // (videoWidth×videoHeight, updated on resize/playing
+          // below) so it never disagrees with what is on screen;
+          // playlist level sizes can differ from the decoded size.
+          const v = videoRef.current;
+          if (v && v.videoWidth > 0) {
+            const r = `${v.videoWidth}×${v.videoHeight}`;
             setResolution(r);
             onResolutionChange?.(r);
           }
@@ -384,8 +395,10 @@ export default function Player({
     const update = () => {
       if (video.videoWidth > 0) {
         const r = `${video.videoWidth}×${video.videoHeight}`;
-        setResolution(r);
-        onResolutionChange?.(r);
+        setResolution((prev) => {
+          if (prev !== r) onResolutionChange?.(r);
+          return r;
+        });
       }
     };
     const onPlaying = () => {
@@ -399,11 +412,13 @@ export default function Player({
     video.addEventListener("playing", onPlaying);
     video.addEventListener("resize", update);
     video.addEventListener("loadedmetadata", update);
+    video.addEventListener("timeupdate", update);
     video.addEventListener("waiting", onWaiting);
     return () => {
       video.removeEventListener("playing", onPlaying);
       video.removeEventListener("resize", update);
       video.removeEventListener("loadedmetadata", update);
+      video.removeEventListener("timeupdate", update);
       video.removeEventListener("waiting", onWaiting);
     };
   }, [status, onResolutionChange]);
@@ -436,15 +451,26 @@ export default function Player({
     else el.requestFullscreen().catch(() => {});
   };
 
-  // Auto-hiding controls, like a real TV: fade out after ~3.5s idle
+  // Auto-hiding controls, like a real TV: fade out after ~5s idle
   // while playing; any mouse/touch/key activity brings them back.
+  // They never hide while the pointer is on the control bar or an
+  // overlay (menu/guide/list/remote) is open.
   const pokeControls = useCallback(() => {
     setControlsVisible(true);
     if (hideTimer.current) clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setControlsVisible(false), 3500);
+    hideTimer.current = setTimeout(() => {
+      if (!controlsHoverRef.current && !controlsPinnedRef.current) {
+        setControlsVisible(false);
+      }
+    }, 5000);
   }, []);
   useEffect(() => {
-    hideTimer.current = setTimeout(() => setControlsVisible(false), 3500);
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => {
+      if (!controlsHoverRef.current && !controlsPinnedRef.current) {
+        setControlsVisible(false);
+      }
+    }, 5000);
     const onKey = () => pokeControls();
     window.addEventListener("keydown", onKey);
     return () => {
@@ -453,7 +479,11 @@ export default function Player({
     };
   }, [pokeControls, channel.id]);
   const showControls =
-    controlsVisible || status !== "playing" || playBlocked || standby;
+    controlsVisible ||
+    controlsPinned ||
+    status !== "playing" ||
+    playBlocked ||
+    standby;
 
   const togglePip = async () => {
     const video = videoRef.current as
@@ -484,14 +514,59 @@ export default function Player({
 
   const youtubeSessionKey = `${channel.id}-${retryNonce}-${standby}`;
 
-  // YouTube embed state reports (enablejsapi): playerState 1 = playing.
+  // The embed URL is fixed per channel session and always starts
+  // muted (autoplay-safe); sound is restored through the IFrame API
+  // commands below instead of reloading the iframe, which used to
+  // flash a black screen on every unmute.
+  const youtubeSrc = useMemo(() => {
+    if (!isYouTube) return "";
+    const origin =
+      typeof window !== "undefined"
+        ? `&origin=${encodeURIComponent(window.location.origin)}`
+        : "";
+    return `https://www.youtube.com/embed/live_stream?channel=${channel.youtubeChannelId}&autoplay=1&mute=1&controls=0&disablekb=1&rel=0&modestbranding=1&fs=0&iv_load_policy=3&playsinline=1&vq=hd1080&enablejsapi=1${origin}`;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isYouTube, channel.youtubeChannelId, retryNonce, standby]);
+
+  const youtubeCommand = useCallback((func: string, args: unknown[] = []) => {
+    youtubeRef.current?.contentWindow?.postMessage(
+      JSON.stringify({ event: "command", func, args }),
+      "https://www.youtube.com",
+    );
+  }, []);
+
+  // Mute/volume for YouTube channels without reloading the embed.
+  useEffect(() => {
+    if (!isYouTube || standby) return;
+    youtubeCommand(muted ? "mute" : "unMute");
+    youtubeCommand("setVolume", [Math.round(volume * 100)]);
+  }, [isYouTube, standby, muted, volume, youtubeCommand]);
+
+  // YouTube embed state reports (enablejsapi): playerState 1 =
+  // playing. The loading spinner stays until the player really
+  // reports playing, so there is no plain black gap; a long
+  // fallback reveals the embed anyway (e.g. an offline-live slate)
+  // if it never reports.
   useEffect(() => {
     if (!isYouTube || standby) return;
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== "https://www.youtube.com") return;
       try {
         const data = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
-        if (data?.event === "infoDelivery" && data?.info?.playerState === 1) {
+        const state =
+          data?.event === "infoDelivery"
+            ? data?.info?.playerState
+            : data?.event === "onStateChange"
+              ? data?.info
+              : undefined;
+        if (data?.event === "onReady") {
+          youtubeCommand("playVideo");
+          youtubeCommand(mutedRef.current ? "mute" : "unMute");
+          youtubeCommand("setVolume", [Math.round(volumeRef.current * 100)]);
+        }
+        if (state === 1) {
+          youtubeCommand(mutedRef.current ? "mute" : "unMute");
+          youtubeCommand("setVolume", [Math.round(volumeRef.current * 100)]);
           setYoutubeStatusKey(youtubeSessionKey);
           setStatus("playing");
           setPlayBlocked(false);
@@ -503,7 +578,45 @@ export default function Player({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [isYouTube, standby, youtubeSessionKey, channel.name, onChannelPlaying]);
+  }, [
+    isYouTube,
+    standby,
+    youtubeSessionKey,
+    channel.name,
+    onChannelPlaying,
+    youtubeCommand,
+  ]);
+
+  useEffect(() => {
+    if (!isYouTube || standby) return;
+    if (youtubeStatusKey === youtubeSessionKey) return;
+    const ask = () => {
+      youtubeRef.current?.contentWindow?.postMessage(
+        JSON.stringify({ event: "listening", id: channel.id }),
+        "https://www.youtube.com",
+      );
+      youtubeCommand("playVideo");
+    };
+    ask();
+    const id = setInterval(ask, 700);
+    const fallback = setTimeout(() => {
+      setYoutubeStatusKey(youtubeSessionKey);
+      setStatus((prev) => (prev === "error" ? prev : "playing"));
+      setPlayBlocked(false);
+    }, 9000);
+    return () => {
+      clearInterval(id);
+      clearTimeout(fallback);
+    };
+  }, [
+    isYouTube,
+    standby,
+    youtubeStatusKey,
+    youtubeSessionKey,
+    channel.id,
+    youtubeCommand,
+  ]);
+
   const displayStatus = standby
     ? "loading"
     : isYouTube && youtubeStatusKey !== youtubeSessionKey
@@ -521,8 +634,8 @@ export default function Player({
       {isYouTube && !standby ? (
         <iframe
           ref={youtubeRef}
-          key={`${channel.id}-${retryNonce}-${muted ? "muted" : "sound"}`}
-          src={`https://www.youtube.com/embed/live_stream?channel=${channel.youtubeChannelId}&autoplay=1&mute=${muted ? 1 : 0}&controls=0&disablekb=1&rel=0&modestbranding=1&fs=0&iv_load_policy=3&playsinline=1&vq=hd1080&enablejsapi=1`}
+          key={`${channel.id}-${retryNonce}`}
+          src={youtubeSrc}
           title={`${channel.name} — YouTube Live`}
           className={`pointer-events-none absolute ${
             aspect === "fill"
@@ -533,21 +646,10 @@ export default function Player({
           allowFullScreen
           referrerPolicy="strict-origin-when-cross-origin"
           onLoad={() => {
-            // Ask the embed to report player state so the loading
-            // spinner stays until video is actually playing instead
-            // of a plain black screen; the timer is a fallback in
-            // case the embed never reports (offline live, etc.).
             youtubeRef.current?.contentWindow?.postMessage(
               JSON.stringify({ event: "listening", id: channel.id }),
               "https://www.youtube.com",
             );
-            const key = youtubeSessionKey;
-            setTimeout(() => {
-              setYoutubeStatusKey(key);
-              setStatus((prev) => (prev === "error" ? prev : "playing"));
-              setPlayBlocked(false);
-              onChannelPlaying?.(channel.name);
-            }, 2500);
           }}
           onError={() => {
             setYoutubeStatusKey(youtubeSessionKey);
@@ -574,11 +676,6 @@ export default function Player({
       <div
         className={`absolute right-3 top-3 flex items-center gap-2 transition-opacity duration-300 ${showControls ? "opacity-100" : "pointer-events-none opacity-0"}`}
       >
-        {viaProxy && (
-          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white/80 backdrop-blur">
-            {t("proxy")}
-          </span>
-        )}
         <span className="rounded-full bg-black/60 px-2.5 py-0.5 text-xs font-semibold text-emerald-300 backdrop-blur">
           {isYouTube
             ? t("YouTube Live")
@@ -594,10 +691,7 @@ export default function Player({
             {channel.number} · {channel.name} {t("is loading…")}
           </p>
           {attempt.total > 1 && attempt.i > 1 && (
-            <p className="text-xs text-white/60">
-              {t("Opening channel…")} ({t("attempt")} {attempt.i}/
-              {attempt.total})
-            </p>
+            <p className="text-xs text-white/60">{t("Retrying…")}</p>
           )}
         </div>
       )}
@@ -662,6 +756,14 @@ export default function Player({
 
       {/* controls */}
       <div
+        onMouseEnter={() => {
+          controlsHoverRef.current = true;
+          pokeControls();
+        }}
+        onMouseLeave={() => {
+          controlsHoverRef.current = false;
+          pokeControls();
+        }}
         className={`absolute inset-x-0 bottom-0 flex items-center gap-1 overflow-x-auto bg-linear-to-t from-black/90 via-black/50 to-transparent px-3 pb-2.5 pt-10 transition-opacity duration-300 [-ms-overflow-style:none] scrollbar-none [&::-webkit-scrollbar]:hidden sm:gap-2 sm:px-4 ${showControls ? "opacity-100" : "pointer-events-none opacity-0"}`}
       >
         <button

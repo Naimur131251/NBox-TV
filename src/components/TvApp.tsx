@@ -44,6 +44,69 @@ const RECENT_MAX = 20;
 const channelKey = (c: Channel) => `${c.name}|${c.category}`;
 
 /**
+ * Last/previous channel persistence, TV-style: first-ever entry plays
+ * Somoy TV; whatever channel was playing when the user leaves is the
+ * channel that plays on the next entry.
+ *
+ * Saved as stable identity (name + category JSON), NOT channel.id —
+ * ids are `${category}-${index}` and shift whenever the catalogue
+ * order/count changes between visits, which would restore the wrong
+ * channel. Legacy keys (plain id) are still read once for migration.
+ */
+const LAST_CHANNEL_KEY = "nbox-last-channel-v2";
+const PREVIOUS_CHANNEL_KEY = "nbox-previous-channel-v2";
+const LEGACY_LAST_CHANNEL_KEY = "nbox-last-channel";
+const LEGACY_PREVIOUS_CHANNEL_KEY = "nbox-previous-channel";
+
+function saveChannelRef(key: string, channel: Channel) {
+  try {
+    localStorage.setItem(
+      key,
+      JSON.stringify({ name: channel.name, category: channel.category }),
+    );
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/**
+ * Resolve a saved channel reference against today's catalogue:
+ * exact name+category first, then name only (category may have moved,
+ * e.g. old "Indian" channels), then the legacy saved id.
+ */
+function resolveSavedChannel(
+  channels: Channel[],
+  key: string,
+  legacyKey: string,
+): Channel | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const saved = JSON.parse(raw) as {
+        name?: unknown;
+        category?: unknown;
+      };
+      if (typeof saved.name === "string" && saved.name) {
+        const exact = channels.find(
+          (c) => c.name === saved.name && c.category === saved.category,
+        );
+        if (exact) return exact;
+        const byName = channels.find((c) => c.name === saved.name);
+        if (byName) return byName;
+      }
+    }
+    const legacyId = localStorage.getItem(legacyKey);
+    if (legacyId) {
+      const byLegacyId = channels.find((c) => c.id === legacyId);
+      if (byLegacyId) return byLegacyId;
+    }
+  } catch {
+    /* storage unavailable / corrupt value */
+  }
+  return null;
+}
+
+/**
  * A saved favorite/recent key matches a channel if the full key matches,
  * or just the name matches — so favorites saved under the old "Indian"
  * category still work now that those channels live in genre categories.
@@ -219,12 +282,16 @@ export default function TvApp() {
   const tvWrapRef = useRef<HTMLDivElement>(null);
   const listTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const listSectionRef = useRef<HTMLElement>(null);
   const volumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const typedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const overlayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const firstSelect = useRef(true);
   const preMuteVolume = useRef(1);
+  // The channel actually playing right now, for saving the previous
+  // channel's stable identity when the user tunes away from it.
+  const currentChannelRef = useRef<Channel | null>(null);
 
   const load = useCallback(() => {
     fetch("/api/channels")
@@ -235,21 +302,46 @@ export default function TvApp() {
       .then((json) => {
         setLoadError(false);
         setData(json);
-        const savedId = localStorage.getItem("nbox-last-channel");
         // Always start at full volume; a saved low slider value made
         // channels sound quieter after refresh.
         setVolume(1);
-        const restored = json.channels.find((c) => c.id === savedId);
-        // Brand-new user (nothing saved): start on a popular
-        // Bangladeshi channel, not the first catalogue entry.
+        // TV-style resume: the channel playing when the user left is
+        // the channel that plays now (stable name+category identity,
+        // legacy saved id migrated). Nothing saved yet (first-ever
+        // entry): Somoy TV.
+        const restored = resolveSavedChannel(
+          json.channels,
+          LAST_CHANNEL_KEY,
+          LEGACY_LAST_CHANNEL_KEY,
+        );
         const starter =
           json.channels.find((c) => c.name === "Somoy TV") ??
           json.channels.find((c) => c.name.startsWith("NTV")) ??
           json.channels[0];
-        setCurrentId((restored || starter)?.id ?? null);
-        const savedPrev = localStorage.getItem("nbox-previous-channel");
-        if (savedPrev && json.channels.some((c) => c.id === savedPrev)) {
-          setPreviousId(savedPrev);
+        const initial = restored ?? starter ?? null;
+        // Set once, after the catalogue is in — no flash of a wrong
+        // channel before the restored one.
+        setCurrentId(initial?.id ?? null);
+        currentChannelRef.current = initial;
+        if (initial) {
+          // Persist immediately: first visit records Somoy TV as the
+          // last channel, and a legacy-id restore migrates to the
+          // stable identity.
+          saveChannelRef(LAST_CHANNEL_KEY, initial);
+          try {
+            localStorage.setItem(LEGACY_LAST_CHANNEL_KEY, initial.id);
+          } catch {
+            /* storage unavailable */
+          }
+        }
+        const previous = resolveSavedChannel(
+          json.channels,
+          PREVIOUS_CHANNEL_KEY,
+          LEGACY_PREVIOUS_CHANNEL_KEY,
+        );
+        if (previous && previous.id !== initial?.id) {
+          setPreviousId(previous.id);
+          saveChannelRef(PREVIOUS_CHANNEL_KEY, previous);
         }
       })
       .catch(() => setLoadError(true));
@@ -396,14 +488,28 @@ export default function TvApp() {
   }, [hasMore, visible, filtered.length, paginationKey]);
 
   const select = useCallback((channel: Channel, scroll = false) => {
-    setCurrentId((prevId) => {
-      if (prevId && prevId !== channel.id) {
-        setPreviousId(prevId);
-        localStorage.setItem("nbox-previous-channel", prevId);
+    // Every tune path (list, Guide, search, remote, CH +/-, number
+    // jump, Back) goes through here, so the last/previous channel is
+    // saved immediately on every change — leaving the app at any
+    // moment resumes exactly this channel next time, TV-style.
+    const prev = currentChannelRef.current;
+    if (prev && prev.id !== channel.id) {
+      setPreviousId(prev.id);
+      saveChannelRef(PREVIOUS_CHANNEL_KEY, prev);
+      try {
+        localStorage.setItem(LEGACY_PREVIOUS_CHANNEL_KEY, prev.id);
+      } catch {
+        /* storage unavailable */
       }
-      return channel.id;
-    });
-    localStorage.setItem("nbox-last-channel", channel.id);
+    }
+    currentChannelRef.current = channel;
+    setCurrentId(channel.id);
+    saveChannelRef(LAST_CHANNEL_KEY, channel);
+    try {
+      localStorage.setItem(LEGACY_LAST_CHANNEL_KEY, channel.id);
+    } catch {
+      /* storage unavailable */
+    }
     // Quality always returns to Best on a new channel; stall
     // fallback to Auto (in Player) is per-channel only.
     setQuality("best");
@@ -417,6 +523,10 @@ export default function TvApp() {
       return next;
     });
     firstSelect.current = false;
+    // Choosing a channel clears the search text in both boxes, so
+    // the old query does not linger after picking a result.
+    setSearch("");
+    setGuideSearch("");
     setOverlay(channel);
     if (overlayTimer.current) clearTimeout(overlayTimer.current);
     overlayTimer.current = setTimeout(() => setOverlay(null), 4000);
@@ -431,10 +541,24 @@ export default function TvApp() {
     (dir: 1 | -1) => {
       if (!current || channels.length === 0) return;
       const idx = channels.findIndex((c) => c.id === current.id);
-      const next = channels[(idx + dir + channels.length) % channels.length];
+      // CH +/- and "Next channel" skip channels already marked
+      // offline on this device, so dead channels are not hit twice
+      // in a row. If everything is marked, fall back to plain step.
+      let next = channels[(idx + dir + channels.length) % channels.length];
+      for (let hop = 1; hop <= channels.length; hop++) {
+        const candidate =
+          channels[(idx + dir * hop + channels.length * hop) % channels.length];
+        if (
+          candidate.id !== current.id &&
+          (!offline[candidate.name] || candidate.streamType === "youtube")
+        ) {
+          next = candidate;
+          break;
+        }
+      }
       select(next, true);
     },
-    [channels, current, select],
+    [channels, current, offline, select],
   );
 
   const jumpToTyped = useCallback(
@@ -723,11 +847,28 @@ export default function TvApp() {
         wake();
         return;
       }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement;
       const typing =
         target.tagName === "INPUT" ||
         target.tagName === "TEXTAREA" ||
-        target.tagName === "SELECT";
+        target.isContentEditable;
+      // A focused <select> (quality dropdown) keeps its native
+      // arrow/Enter/Space behavior, but letter shortcuts (G, M, F…)
+      // still work — case-insensitive, so Shift+G opens the Guide.
+      if (
+        target.tagName === "SELECT" &&
+        [
+          "ArrowUp",
+          "ArrowDown",
+          "ArrowLeft",
+          "ArrowRight",
+          "Enter",
+          " ",
+        ].includes(e.key)
+      ) {
+        return;
+      }
       if (typing) {
         if (e.key === "Escape") {
           setGuideOpen(false);
@@ -987,7 +1128,18 @@ export default function TvApp() {
                   onClick={() => {
                     chooseCategory(cat.key);
                     if (window.innerWidth >= 1024) {
+                      // Desktop: open the Guide on this category.
+                      setListOpen(false);
+                      setMenuOpen(false);
+                      setRemoteOpen(false);
                       setGuideOpen(true);
+                    } else {
+                      // Mobile: the list below is the channel list —
+                      // bring it into view, filtered to this category.
+                      listSectionRef.current?.scrollIntoView({
+                        behavior: "smooth",
+                        block: "start",
+                      });
                     }
                   }}
                   className={`shrink-0 rounded-2xl px-5 py-2.5 text-sm font-bold outline-none transition focus-visible:ring-2 focus-visible:ring-red-400 ${
@@ -1103,6 +1255,7 @@ export default function TvApp() {
                 onPower={powerOff}
                 onOpenList={openList}
                 onToggleFullscreen={toggleTvFullscreen}
+                controlsPinned={menuOpen || guideOpen || listOpen || remoteOpen}
                 onChannelFailed={markFailed}
                 onChannelPlaying={markPlaying}
               />
@@ -1559,7 +1712,10 @@ export default function TvApp() {
           </section>
 
           {/* channel list */}
-          <section className="px-4 pt-4 lg:hidden">
+          <section
+            ref={listSectionRef}
+            className="scroll-mt-20 px-4 pt-4 lg:hidden"
+          >
             <p className="pb-2 text-xs text-zinc-500">
               {t("Showing")} {Math.min(visible, filtered.length)} /{" "}
               {filtered.length} {t("channels")}
@@ -1737,6 +1893,10 @@ export default function TvApp() {
                   case "Favorites":
                   case "Recent":
                     chooseCategory(item.label);
+                    listSectionRef.current?.scrollIntoView({
+                      behavior: "smooth",
+                      block: "start",
+                    });
                     break;
                   case "Search":
                     searchRef.current?.scrollIntoView({
