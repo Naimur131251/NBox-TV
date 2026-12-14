@@ -19,11 +19,6 @@ export interface Channel {
   quality: string | null; // e.g. "1080p", "720p", "HD"
   streamUrl: string;
   proxyUrl: string;
-  /** Up to 3 stream URLs for this channel, best quality first.
-   *  streamUrls[0] === streamUrl; the rest are alternates the player
-   *  tries when the primary is dead. proxyUrls[i] proxies streamUrls[i]. */
-  streamUrls: string[];
-  proxyUrls: string[];
   /** "hls" = direct stream; "youtube" = official YouTube live embed */
   streamType: "hls" | "youtube";
   youtubeChannelId: string | null;

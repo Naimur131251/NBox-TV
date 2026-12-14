@@ -5,12 +5,17 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Download,
   Heart,
   Home,
+  LayoutGrid,
+  ListVideo,
   Loader2,
   Maximize,
-  Pause,
-  Play,
+  Menu,
+  MonitorPlay,
+  Moon,
+  Power,
   Radio,
   Search,
   Tv,
@@ -19,7 +24,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import Player from "./Player";
+import Player, { type AspectMode, type QualityMode } from "./Player";
 import {
   CATEGORIES,
   CATEGORY_LABEL,
@@ -36,6 +41,14 @@ const RECENT_MAX = 20;
 
 /** Favorite/recent identity: name+category survive catalogue re-numbering */
 const channelKey = (c: Channel) => `${c.name}|${c.category}`;
+
+/**
+ * A saved favorite/recent key matches a channel if the full key matches,
+ * or just the name matches — so favorites saved under the old "Indian"
+ * category still work now that those channels live in genre categories.
+ */
+const keyMatchesChannel = (key: string, c: Channel) =>
+  key === channelKey(c) || key.slice(0, key.lastIndexOf("|")) === c.name;
 
 function loadStringArray(key: string): string[] {
   try {
@@ -70,8 +83,8 @@ function loadOffline(): Record<string, number> {
     const now = Date.now();
     return Object.fromEntries(
       Object.entries(parsed).filter(
-        ([, at]) => typeof at === "number" && now - at < OFFLINE_TTL_MS
-      )
+        ([, at]) => typeof at === "number" && now - at < OFFLINE_TTL_MS,
+      ),
     );
   } catch {
     return {};
@@ -106,7 +119,7 @@ export default function TvApp() {
   const [loadError, setLoadError] = useState(false);
   const [category, setCategory] = useState<View>("All");
   const [search, setSearch] = useState("");
-  const [visible, setVisible] = useState(PAGE_SIZE);
+  const [pagination, setPagination] = useState({ key: "", count: PAGE_SIZE });
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(true);
@@ -114,15 +127,53 @@ export default function TvApp() {
   const [typed, setTyped] = useState("");
   const [typedError, setTypedError] = useState(false);
   const [clock, setClock] = useState("");
-  const [offline, setOffline] = useState<Record<string, number>>({});
+  const [offline, setOffline] = useState<Record<string, number>>(() =>
+    typeof window === "undefined" ? {} : loadOffline(),
+  );
   const [onlyWorking, setOnlyWorking] = useState(false);
-  const [favorites, setFavorites] = useState<string[]>([]);
-  const [recent, setRecent] = useState<string[]>([]);
+  const [favorites, setFavorites] = useState<string[]>(() =>
+    typeof window === "undefined" ? [] : loadStringArray(FAVORITES_KEY),
+  );
+  const [recent, setRecent] = useState<string[]>(() =>
+    typeof window === "undefined"
+      ? []
+      : loadStringArray(RECENT_KEY).slice(0, RECENT_MAX),
+  );
   const [previousId, setPreviousId] = useState<string | null>(null);
   const [remoteOpen, setRemoteOpen] = useState(false);
   const [volumeOverlay, setVolumeOverlay] = useState(false);
-  const [playPauseNonce, setPlayPauseNonce] = useState(0);
-  const [fullscreenNonce, setFullscreenNonce] = useState(0);
+  // Full TV state
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideView, setGuideView] = useState<View>("All");
+  const [guideSearch, setGuideSearch] = useState("");
+  const [guideVisible, setGuideVisible] = useState(PAGE_SIZE);
+  const [guideFocus, setGuideFocus] = useState(0);
+  const [listOpen, setListOpen] = useState(false);
+  const [listFocus, setListFocus] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [standby, setStandby] = useState(false);
+  const [aspect, setAspect] = useState<AspectMode>(() => {
+    if (typeof window === "undefined") return "fit";
+    const savedAspect = localStorage.getItem("nbox-aspect");
+    return savedAspect === "fill" ||
+      savedAspect === "stretch" ||
+      savedAspect === "fit"
+      ? savedAspect
+      : "fit";
+  });
+  const [sleepMinutes, setSleepMinutes] = useState(() => {
+    if (typeof window === "undefined") return 0;
+    const savedSleep = Number(localStorage.getItem("nbox-sleep-minutes") || 0);
+    return [0, 15, 30, 60].includes(savedSleep) ? savedSleep : 0;
+  });
+  const [sleepEndsAt, setSleepEndsAt] = useState<number | null>(() =>
+    sleepMinutes ? Date.now() + sleepMinutes * 60 * 1000 : null,
+  );
+  const [quality, setQuality] = useState<QualityMode>("best");
+  const [levels, setLevels] = useState<number[]>([]);
+  const [liveResolution, setLiveResolution] = useState<string | null>(null);
+  const tvWrapRef = useRef<HTMLDivElement>(null);
+  const listTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const volumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -131,13 +182,13 @@ export default function TvApp() {
   const firstSelect = useRef(true);
 
   const load = useCallback(() => {
-    setLoadError(false);
     fetch("/api/channels")
       .then((r) => {
         if (!r.ok) throw new Error("bad response");
         return r.json() as Promise<ChannelsResponse>;
       })
       .then((json) => {
+        setLoadError(false);
         setData(json);
         const savedId = localStorage.getItem("nbox-last-channel");
         // Always start at full volume; a saved low slider value made
@@ -153,13 +204,9 @@ export default function TvApp() {
       .catch(() => setLoadError(true));
   }, []);
 
-  useEffect(load, [load]);
-
   useEffect(() => {
-    setOffline(loadOffline());
-    setFavorites(loadStringArray(FAVORITES_KEY));
-    setRecent(loadStringArray(RECENT_KEY).slice(0, RECENT_MAX));
-  }, []);
+    load();
+  }, [load]);
 
   const markFailed = useCallback((name: string) => {
     setOffline((prev) => {
@@ -195,7 +242,7 @@ export default function TvApp() {
           hour: "numeric",
           minute: "2-digit",
           hour12: true,
-        }).format(new Date())
+        }).format(new Date()),
       );
     tick();
     const id = setInterval(tick, 30000);
@@ -205,19 +252,28 @@ export default function TvApp() {
   const channels = useMemo(() => data?.channels ?? [], [data]);
   const current = useMemo(
     () => channels.find((c) => c.id === currentId) ?? channels[0] ?? null,
-    [channels, currentId]
+    [channels, currentId],
   );
 
-  const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
+  const isFavoriteChannel = useCallback(
+    (c: Channel) => favorites.some((k) => keyMatchesChannel(k, c)),
+    [favorites],
+  );
   const favoriteChannels = useMemo(
-    () => channels.filter((c) => favoriteSet.has(channelKey(c))),
-    [channels, favoriteSet]
+    () => channels.filter((c) => isFavoriteChannel(c)),
+    [channels, isFavoriteChannel],
   );
   const recentChannels = useMemo(() => {
     const byKey = new Map(channels.map((c) => [channelKey(c), c]));
+    const byName = new Map(channels.map((c) => [c.name, c]));
+    const seen = new Set<string>();
     return recent
-      .map((k) => byKey.get(k))
-      .filter((c): c is Channel => !!c);
+      .map((k) => byKey.get(k) ?? byName.get(k.slice(0, k.lastIndexOf("|"))))
+      .filter((c): c is Channel => {
+        if (!c || seen.has(c.id)) return false;
+        seen.add(c.id);
+        return true;
+      });
   }, [channels, recent]);
 
   const filtered = useMemo(() => {
@@ -236,7 +292,8 @@ export default function TvApp() {
         c.category !== category
       )
         return false;
-      if (onlyWorking && offline[c.name] && c.streamType !== "youtube") return false;
+      if (onlyWorking && offline[c.name] && c.streamType !== "youtube")
+        return false;
       if (!q) return true;
       return (
         c.name.toLowerCase().includes(q) ||
@@ -244,9 +301,19 @@ export default function TvApp() {
         c.category.toLowerCase().includes(q)
       );
     });
-  }, [channels, favoriteChannels, recentChannels, category, search, onlyWorking, offline]);
+  }, [
+    channels,
+    favoriteChannels,
+    recentChannels,
+    category,
+    search,
+    onlyWorking,
+    offline,
+  ]);
 
-  useEffect(() => setVisible(PAGE_SIZE), [category, search, onlyWorking]);
+  const paginationKey = JSON.stringify([category, search, onlyWorking]);
+  const visible =
+    pagination.key === paginationKey ? pagination.count : PAGE_SIZE;
 
   // Infinite scroll: load the next batch automatically as the user
   // scrolls, so every channel in the category/search is reachable.
@@ -257,47 +324,50 @@ export default function TvApp() {
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
-          setVisible((v) => v + PAGE_SIZE);
+          setPagination((prev) => ({
+            key: paginationKey,
+            count:
+              (prev.key === paginationKey ? prev.count : PAGE_SIZE) + PAGE_SIZE,
+          }));
         }
       },
-      { rootMargin: "600px" }
+      { rootMargin: "600px" },
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [hasMore, visible, filtered.length]);
+  }, [hasMore, visible, filtered.length, paginationKey]);
 
-  const select = useCallback(
-    (channel: Channel, scroll = false) => {
-      setCurrentId((prevId) => {
-        if (prevId && prevId !== channel.id) {
-          setPreviousId(prevId);
-          localStorage.setItem("nbox-previous-channel", prevId);
-        }
-        return channel.id;
-      });
-      localStorage.setItem("nbox-last-channel", channel.id);
-      // Recent: most recent first, no duplicates, last 20
-      setRecent((prev) => {
-        const key = channelKey(channel);
-        const next = [key, ...prev.filter((k) => k !== key)].slice(0, RECENT_MAX);
-        saveStringArray(RECENT_KEY, next);
-        return next;
-      });
-      if (firstSelect.current) {
-        firstSelect.current = false;
-      } else {
-        setOverlay(channel);
-        if (overlayTimer.current) clearTimeout(overlayTimer.current);
-        overlayTimer.current = setTimeout(() => setOverlay(null), 2400);
+  const select = useCallback((channel: Channel, scroll = false) => {
+    setCurrentId((prevId) => {
+      if (prevId && prevId !== channel.id) {
+        setPreviousId(prevId);
+        localStorage.setItem("nbox-previous-channel", prevId);
       }
-      if (scroll) {
-        document
-          .getElementById(`ch-${channel.id}`)
-          ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      }
-    },
-    []
-  );
+      return channel.id;
+    });
+    localStorage.setItem("nbox-last-channel", channel.id);
+    // Quality always returns to Best on a new channel; stall
+    // fallback to Auto (in Player) is per-channel only.
+    setQuality("best");
+    setLevels([]);
+    setLiveResolution(null);
+    // Recent: most recent first, no duplicates, last 20
+    setRecent((prev) => {
+      const key = channelKey(channel);
+      const next = [key, ...prev.filter((k) => k !== key)].slice(0, RECENT_MAX);
+      saveStringArray(RECENT_KEY, next);
+      return next;
+    });
+    firstSelect.current = false;
+    setOverlay(channel);
+    if (overlayTimer.current) clearTimeout(overlayTimer.current);
+    overlayTimer.current = setTimeout(() => setOverlay(null), 4000);
+    if (scroll) {
+      document
+        .getElementById(`ch-${channel.id}`)
+        ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, []);
 
   const step = useCallback(
     (dir: 1 | -1) => {
@@ -306,7 +376,7 @@ export default function TvApp() {
       const next = channels[(idx + dir + channels.length) % channels.length];
       select(next, true);
     },
-    [channels, current, select]
+    [channels, current, select],
   );
 
   const jumpToTyped = useCallback(
@@ -324,15 +394,14 @@ export default function TvApp() {
         }, 1200);
       }
     },
-    [channels, select]
+    [channels, select],
   );
-
 
   const toggleFavorite = useCallback((channel: Channel) => {
     setFavorites((prev) => {
       const key = channelKey(channel);
-      const next = prev.includes(key)
-        ? prev.filter((k) => k !== key)
+      const next = prev.some((k) => keyMatchesChannel(k, channel))
+        ? prev.filter((k) => !keyMatchesChannel(k, channel))
         : [key, ...prev];
       saveStringArray(FAVORITES_KEY, next);
       return next;
@@ -341,7 +410,7 @@ export default function TvApp() {
 
   const previousChannel = useMemo(
     () => channels.find((c) => c.id === previousId) ?? null,
-    [channels, previousId]
+    [channels, previousId],
   );
   const canBack = !!previousChannel && previousChannel.id !== current?.id;
 
@@ -365,14 +434,14 @@ export default function TvApp() {
       if (clamped > 0) setMuted(false);
       showVolumeOverlay();
     },
-    [showVolumeOverlay]
+    [showVolumeOverlay],
   );
 
   const adjustVolume = useCallback(
     (delta: number) => {
       changeVolume((muted ? 0 : volume) + delta);
     },
-    [changeVolume, muted, volume]
+    [changeVolume, muted, volume],
   );
 
   const toggleMute = useCallback(() => {
@@ -393,7 +462,7 @@ export default function TvApp() {
       setMuted(m);
       showVolumeOverlay();
     },
-    [showVolumeOverlay, muted]
+    [showVolumeOverlay, muted],
   );
 
   const handleDigit = useCallback(
@@ -406,18 +475,144 @@ export default function TvApp() {
         return next;
       });
     },
-    [jumpToTyped]
+    [jumpToTyped],
   );
 
+  const toggleTvFullscreen = useCallback(() => {
+    const el = tvWrapRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+      return;
+    }
+    el.requestFullscreen()
+      .then(() => {
+        // TV Mode: landscape on phones where allowed (iOS may refuse)
+        const orient = screen.orientation as ScreenOrientation & {
+          lock?: (o: string) => Promise<void>;
+        };
+        orient.lock?.("landscape").catch(() => {});
+      })
+      .catch(() => {});
+  }, []);
   const requestFullscreen = useCallback(() => {
     setRemoteOpen(false);
-    // Let the remote overlay close before entering fullscreen
-    setTimeout(() => setFullscreenNonce((n) => n + 1), 50);
+    setMenuOpen(false);
+    setTimeout(toggleTvFullscreen, 50);
+  }, [toggleTvFullscreen]);
+
+  const showBanner = useCallback(() => {
+    if (!current) return;
+    setOverlay(current);
+    if (overlayTimer.current) clearTimeout(overlayTimer.current);
+    overlayTimer.current = setTimeout(() => setOverlay(null), 4000);
+  }, [current]);
+
+  const powerOff = useCallback(() => {
+    setGuideOpen(false);
+    setListOpen(false);
+    setMenuOpen(false);
+    setRemoteOpen(false);
+    setStandby(true);
+  }, []);
+  const wake = useCallback(() => setStandby(false), []);
+
+  // Sleep timer: expiry -> standby, like a real TV
+  useEffect(() => {
+    if (!sleepMinutes) return;
+    const id = setTimeout(() => setStandby(true), sleepMinutes * 60 * 1000);
+    return () => clearTimeout(id);
+  }, [sleepMinutes]);
+
+  const chooseAspect = useCallback((a: AspectMode) => {
+    setAspect(a);
+    try {
+      localStorage.setItem("nbox-aspect", a);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const chooseSleep = useCallback((m: number) => {
+    setSleepMinutes(m);
+    setSleepEndsAt(m ? Date.now() + m * 60 * 1000 : null);
+    try {
+      localStorage.setItem("nbox-sleep-minutes", String(m));
+    } catch {
+      /* ignore */
+    }
   }, []);
 
-  // Remote-style keyboard control
+  // TV Guide channels (per category, batched rendering)
+  const guideChannels = useMemo(() => {
+    const q = guideSearch.trim().toLowerCase();
+    const base =
+      guideView === "Favorites"
+        ? favoriteChannels
+        : guideView === "Recent"
+          ? recentChannels
+          : channels;
+    return base.filter((c) => {
+      if (
+        guideView !== "All" &&
+        guideView !== "Favorites" &&
+        guideView !== "Recent" &&
+        c.category !== guideView
+      )
+        return false;
+      if (!q) return true;
+      return c.name.toLowerCase().includes(q) || String(c.number).includes(q);
+    });
+  }, [channels, favoriteChannels, recentChannels, guideView, guideSearch]);
+
+  const openGuide = useCallback(() => {
+    setGuideView(category);
+    setGuideSearch("");
+    setGuideVisible(PAGE_SIZE);
+    setListOpen(false);
+    setMenuOpen(false);
+    setRemoteOpen(false);
+    setGuideOpen(true);
+  }, [category]);
+
+  const focusGuide = useCallback(
+    (index: number) => {
+      const next = Math.max(0, Math.min(guideChannels.length - 1, index));
+      setGuideFocus(next);
+      if (next >= guideVisible) setGuideVisible(next + PAGE_SIZE);
+    },
+    [guideChannels.length, guideVisible],
+  );
+
+  // Quick OK list: channels of the current channel's category
+  const listChannels = useMemo(
+    () =>
+      current ? channels.filter((c) => c.category === current.category) : [],
+    [channels, current],
+  );
+  const pokeListTimer = useCallback(() => {
+    if (listTimer.current) clearTimeout(listTimer.current);
+    listTimer.current = setTimeout(() => setListOpen(false), 8000);
+  }, []);
+  const openList = useCallback(() => {
+    if (!current) return;
+    const idx = listChannels.findIndex((c) => c.id === current.id);
+    setListFocus(idx >= 0 ? idx : 0);
+    setGuideOpen(false);
+    setMenuOpen(false);
+    setRemoteOpen(false);
+    setListOpen(true);
+    pokeListTimer();
+  }, [current, listChannels, pokeListTimer]);
+
+  // Remote-style keyboard control (Full TV)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Standby: any key wakes the TV
+      if (standby) {
+        e.preventDefault();
+        wake();
+        return;
+      }
       const target = e.target as HTMLElement;
       const typing =
         target.tagName === "INPUT" ||
@@ -427,15 +622,72 @@ export default function TvApp() {
         if (e.key === "Escape") target.blur();
         return;
       }
+      const key = e.key.toLowerCase();
+      // TV Guide navigation
+      if (guideOpen) {
+        if (e.key === "Escape" || key === "g") setGuideOpen(false);
+        else if (e.key === "ArrowRight") {
+          e.preventDefault();
+          focusGuide(guideFocus + 1);
+        } else if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          focusGuide(guideFocus - 1);
+        } else if (e.key === "ArrowDown") {
+          e.preventDefault();
+          focusGuide(guideFocus + 3);
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          focusGuide(guideFocus - 3);
+        } else if (e.key === "Enter") {
+          const ch = guideChannels[guideFocus];
+          if (ch) {
+            select(ch, true);
+            setGuideOpen(false);
+          }
+        }
+        return;
+      }
+      // Quick OK list navigation
+      if (listOpen) {
+        pokeListTimer();
+        if (e.key === "Escape") setListOpen(false);
+        else if (e.key === "ArrowDown") {
+          e.preventDefault();
+          setListFocus((f) => Math.min(listChannels.length - 1, f + 1));
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          setListFocus((f) => Math.max(0, f - 1));
+        } else if (e.key === "Enter") {
+          const ch = listChannels[listFocus];
+          if (ch) {
+            select(ch, true);
+            setListOpen(false);
+          }
+        }
+        return;
+      }
+      if (menuOpen && e.key === "Escape") {
+        setMenuOpen(false);
+        return;
+      }
       if (/^[0-9]$/.test(e.key)) {
         handleDigit(e.key);
       } else if (e.key === "Enter" && typed) {
         if (typedTimer.current) clearTimeout(typedTimer.current);
         jumpToTyped(typed);
+      } else if (e.key === "Enter") {
+        openList(); // OK button
+      } else if (e.key === " " || key === "k") {
+        e.preventDefault(); // live TV: no pause, just show the banner
+        showBanner();
       } else if (e.key === "ArrowUp" || e.key === "PageUp" || e.key === "+") {
         e.preventDefault();
         step(1);
-      } else if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === "-") {
+      } else if (
+        e.key === "ArrowDown" ||
+        e.key === "PageDown" ||
+        e.key === "-"
+      ) {
         e.preventDefault();
         step(-1);
       } else if (e.key === "ArrowRight") {
@@ -444,22 +696,69 @@ export default function TvApp() {
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         adjustVolume(-0.1);
-      } else if (e.key.toLowerCase() === "m") {
+      } else if (key === "m") {
         toggleMute();
-      } else if (e.key.toLowerCase() === "f") {
+      } else if (key === "f") {
         requestFullscreen();
-      } else if (e.key.toLowerCase() === "b" || e.key === "Backspace") {
+      } else if (key === "g") {
+        openGuide();
+      } else if (key === "i") {
+        showBanner();
+      } else if (key === "p") {
+        powerOff();
+      } else if (key === "b" || e.key === "Backspace") {
         e.preventDefault();
         goBack();
       } else if (e.key === "Escape") {
         setRemoteOpen(false);
+        setMenuOpen(false);
         setTyped("");
         setTypedError(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [typed, jumpToTyped, step, handleDigit, adjustVolume, toggleMute, requestFullscreen, goBack]);
+  }, [
+    standby,
+    wake,
+    guideOpen,
+    guideChannels,
+    guideFocus,
+    focusGuide,
+    listOpen,
+    listChannels,
+    listFocus,
+    pokeListTimer,
+    menuOpen,
+    typed,
+    jumpToTyped,
+    step,
+    handleDigit,
+    adjustVolume,
+    toggleMute,
+    requestFullscreen,
+    goBack,
+    openGuide,
+    openList,
+    showBanner,
+    powerOff,
+    select,
+  ]);
+
+  // Keep guide/list focus visible + guide batch ahead of focus
+  useEffect(() => {
+    if (guideOpen) {
+      document
+        .getElementById(`guide-${guideFocus}`)
+        ?.scrollIntoView({ block: "nearest" });
+    }
+  }, [guideOpen, guideFocus, guideVisible]);
+  useEffect(() => {
+    if (listOpen)
+      document
+        .getElementById(`oklist-${listFocus}`)
+        ?.scrollIntoView({ block: "nearest" });
+  }, [listOpen, listFocus]);
 
   const onVolumeChange = changeVolume;
 
@@ -467,13 +766,18 @@ export default function TvApp() {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-zinc-950 px-6 text-center text-white">
         <Tv className="h-12 w-12 text-red-500" />
-        <p className="text-lg font-semibold">চ্যানেলের তালিকা আনা যাচ্ছে না</p>
-        <p className="text-sm text-zinc-400">ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।</p>
+        <p className="text-lg font-semibold">Could not load the channel list</p>
+        <p className="text-sm text-zinc-400">
+          Check your internet connection and try again.
+        </p>
         <button
-          onClick={load}
+          onClick={() => {
+            setLoadError(false);
+            load();
+          }}
           className="rounded-full bg-red-600 px-6 py-2.5 text-sm font-semibold hover:bg-red-500"
         >
-          আবার চেষ্টা
+          Retry
         </button>
       </div>
     );
@@ -489,7 +793,7 @@ export default function TvApp() {
           N<span className="text-red-500">Box</span> TV
         </p>
         <p className="flex items-center gap-2 text-sm text-zinc-400">
-          <Loader2 className="h-4 w-4 animate-spin" /> সব চ্যানেল সাজানো হচ্ছে…
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading all channels…
         </p>
       </div>
     );
@@ -508,7 +812,7 @@ export default function TvApp() {
               N<span className="text-red-500">Box</span> TV
             </p>
             <p className="text-[11px] text-zinc-400">
-              {data.total}টি চ্যানেল · বাংলা + Indian + আন্তর্জাতিক
+              {data.total} channels · Bangla + Indian + International
             </p>
           </div>
           <div className="ml-auto flex items-center gap-3">
@@ -520,15 +824,15 @@ export default function TvApp() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1600px] px-0 pb-24 lg:px-4 lg:pb-10">
+      <main className="mx-auto max-w-[1920px] px-0 pb-24 lg:pb-6">
         {/* category tabs + search */}
-        <div className="flex flex-col gap-3 px-4 py-3 lg:px-0">
-          <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="flex flex-col gap-3 px-4 py-3 lg:px-6">
+          <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] scrollbar-none [&::-webkit-scrollbar]:hidden">
             {(
               [
                 CATEGORIES[0],
-                { key: "Favorites" as View, label: "প্রিয়" },
-                { key: "Recent" as View, label: "সাম্প্রতিক" },
+                { key: "Favorites" as View, label: "Favorites" },
+                { key: "Recent" as View, label: "Recent" },
                 ...CATEGORIES.slice(1),
               ] as { key: View; label: string }[]
             ).map((cat) => {
@@ -544,8 +848,17 @@ export default function TvApp() {
               return (
                 <button
                   key={cat.key}
-                  onClick={() => setCategory(cat.key)}
-                  className={`shrink-0 rounded-full px-4 py-2 text-sm font-medium transition ${
+                  onClick={() => {
+                    setCategory(cat.key);
+                    if (window.innerWidth >= 1024) {
+                      setGuideView(cat.key);
+                      setGuideSearch("");
+                      setGuideFocus(0);
+                      setGuideVisible(PAGE_SIZE);
+                      setGuideOpen(true);
+                    }
+                  }}
+                  className={`shrink-0 rounded-2xl px-5 py-2.5 text-sm font-bold outline-none transition focus-visible:ring-2 focus-visible:ring-red-400 ${
                     active
                       ? "bg-red-600 text-white"
                       : "bg-white/5 text-zinc-300 hover:bg-white/10"
@@ -562,45 +875,72 @@ export default function TvApp() {
             })}
           </div>
           <div className="flex flex-wrap items-center gap-3">
-          <label className="relative block w-full max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-            <input
-              ref={searchRef}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="চ্যানেল খুঁজুন — নাম বা নম্বর লিখুন…"
-              className="w-full rounded-full border border-white/10 bg-white/5 py-2.5 pl-10 pr-4 text-sm outline-none placeholder:text-zinc-500 focus:border-red-500"
-            />
-          </label>
-          <button
-            onClick={() => setOnlyWorking((v) => !v)}
-            aria-pressed={onlyWorking}
-            className={`flex shrink-0 items-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium transition ${
-              onlyWorking
-                ? "bg-emerald-600 text-white"
-                : "bg-white/5 text-zinc-300 hover:bg-white/10"
-            }`}
-            title="যে চ্যানেলগুলো এই ডিভাইসে চলেনি, সেগুলো লুকিয়ে রাখুন"
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${onlyWorking ? "bg-white" : "bg-zinc-500"}`}
-            />
-            শুধু চলছে এমন চ্যানেল
-          </button>
-          <button
-            onClick={() => setRemoteOpen(true)}
-            className="flex shrink-0 items-center gap-2 rounded-full bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-500"
-            title="Set-top box রিমোট"
-          >
-            <Tv className="h-4 w-4" /> রিমোট
-          </button>
+            <form
+              className="relative block w-full max-w-md"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setGuideView("All");
+                setGuideSearch(search);
+                setGuideFocus(0);
+                setGuideVisible(PAGE_SIZE);
+                setGuideOpen(true);
+              }}
+            >
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+              <input
+                ref={searchRef}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search channels — type a name or number…"
+                className="w-full rounded-full border border-white/10 bg-white/5 py-2.5 pl-10 pr-4 text-sm outline-none placeholder:text-zinc-500 focus:border-red-500"
+              />
+            </form>
+            <button
+              onClick={() => setOnlyWorking((v) => !v)}
+              aria-pressed={onlyWorking}
+              className={`flex shrink-0 items-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium transition ${
+                onlyWorking
+                  ? "bg-emerald-600 text-white"
+                  : "bg-white/5 text-zinc-300 hover:bg-white/10"
+              }`}
+              title="Hide channels that did not play on this device"
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${onlyWorking ? "bg-white" : "bg-zinc-500"}`}
+              />
+              Working channels only
+            </button>
+            <button
+              onClick={openGuide}
+              className="flex shrink-0 items-center gap-2 rounded-full bg-white/5 px-4 py-2.5 text-sm font-semibold text-zinc-200 transition hover:bg-white/10"
+              title="TV Guide (G)"
+            >
+              <LayoutGrid className="h-4 w-4" /> GUIDE
+            </button>
+            <button
+              onClick={toggleTvFullscreen}
+              className="flex shrink-0 items-center gap-2 rounded-full bg-white/5 px-4 py-2.5 text-sm font-semibold text-zinc-200 transition hover:bg-white/10"
+              title="TV Mode — fullscreen"
+            >
+              <MonitorPlay className="h-4 w-4" /> TV Mode
+            </button>
+            <button
+              onClick={() => setRemoteOpen(true)}
+              className="flex shrink-0 items-center gap-2 rounded-full bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-500"
+              title="Set-top box remote"
+            >
+              <Tv className="h-4 w-4" /> Remote
+            </button>
           </div>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="block">
           {/* player column */}
-          <section className="lg:sticky lg:top-[132px] lg:self-start">
-            <div className="relative">
+          <section className="relative lg:h-[calc(100dvh-188px)] lg:min-h-120">
+            <div
+              ref={tvWrapRef}
+              className="relative aspect-video w-full overflow-hidden bg-black fullscreen:aspect-auto fullscreen:h-full lg:absolute lg:inset-0 lg:aspect-auto lg:h-full"
+            >
               <Player
                 channel={current}
                 volume={volume}
@@ -609,25 +949,60 @@ export default function TvApp() {
                 onMutedChange={handleMutedChange}
                 onNext={() => step(1)}
                 onPrev={() => step(-1)}
-                isFavorite={favoriteSet.has(channelKey(current))}
+                isFavorite={isFavoriteChannel(current)}
                 onToggleFavorite={() => toggleFavorite(current)}
                 canBack={canBack}
                 onBack={goBack}
                 onOpenRemote={() => setRemoteOpen(true)}
-                playPauseNonce={playPauseNonce}
-                fullscreenNonce={fullscreenNonce}
+                aspect={aspect}
+                standby={standby}
+                quality={quality}
+                onQualityChange={setQuality}
+                onLevelsChange={setLevels}
+                onResolutionChange={setLiveResolution}
+                onInfo={showBanner}
+                onGuide={openGuide}
+                onMenu={() => {
+                  setGuideOpen(false);
+                  setListOpen(false);
+                  setMenuOpen(true);
+                }}
+                onPower={powerOff}
+                onOpenList={openList}
+                onToggleFullscreen={toggleTvFullscreen}
                 onChannelFailed={markFailed}
                 onChannelPlaying={markPlaying}
               />
-              {/* set-top-box channel-change overlay */}
-              {overlay && (
-                <div className="pointer-events-none absolute left-4 top-4 rounded-2xl bg-black/70 px-5 py-3 backdrop-blur">
-                  <p className="text-4xl font-extrabold leading-none text-white">
+              {/* set-top-box channel info banner */}
+              {overlay && !standby && (
+                <div className="pointer-events-none absolute inset-x-3 bottom-16 z-30 flex items-center gap-4 rounded-2xl border border-white/10 bg-zinc-950/85 px-4 py-3 shadow-2xl backdrop-blur sm:inset-x-5">
+                  <p className="text-4xl font-extrabold leading-none text-white sm:text-5xl">
                     {overlay.number}
                   </p>
-                  <p className="mt-1 text-sm font-medium text-zinc-200">
-                    {overlay.name}
-                  </p>
+                  <ChannelLogo channel={overlay} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-lg font-bold text-white">
+                      {overlay.name}
+                    </p>
+                    <p className="truncate text-xs text-zinc-400">
+                      {CATEGORY_LABEL[overlay.category]}
+                      {overlay.country ? ` · ${overlay.country}` : ""}
+                      {overlay.streamType === "youtube"
+                        ? " · YouTube Live"
+                        : liveResolution
+                          ? ` · ${liveResolution}`
+                          : overlay.quality
+                            ? ` · ${overlay.quality}`
+                            : ""}
+                    </p>
+                  </div>
+                  <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-red-600 px-3 py-1 text-xs font-bold text-white">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
+                    LIVE
+                  </span>
+                  <span className="hidden shrink-0 text-sm font-semibold text-zinc-300 sm:block">
+                    {clock}
+                  </span>
                 </div>
               )}
               {/* volume overlay */}
@@ -641,7 +1016,9 @@ export default function TvApp() {
                   <span className="h-1.5 w-28 overflow-hidden rounded-full bg-white/20">
                     <span
                       className="block h-full rounded-full bg-red-500 transition-all"
-                      style={{ width: `${muted ? 0 : Math.round(volume * 100)}%` }}
+                      style={{
+                        width: `${muted ? 0 : Math.round(volume * 100)}%`,
+                      }}
                     />
                   </span>
                   <span className="text-sm font-bold">
@@ -656,14 +1033,380 @@ export default function TvApp() {
                     typedError ? "bg-red-900/80" : "bg-black/70"
                   }`}
                 >
-                  <p className="text-4xl font-extrabold leading-none">{typed}</p>
+                  <p className="text-4xl font-extrabold leading-none">
+                    {typed}
+                  </p>
                   {typedError && (
-                    <p className="mt-1 text-xs text-red-200">এই নম্বরে চ্যানেল নেই</p>
+                    <p className="mt-1 text-xs text-red-200">
+                      No channel on this number
+                    </p>
                   )}
                 </div>
               )}
+
+              {/* ===== TV GUIDE overlay ===== */}
+              {guideOpen && (
+                <div
+                  className="absolute inset-0 z-40 flex flex-col bg-zinc-950/95 backdrop-blur"
+                  role="dialog"
+                  aria-label="TV Guide"
+                >
+                  <div className="flex items-center gap-3 px-4 py-3 sm:px-6">
+                    <LayoutGrid className="h-6 w-6 text-red-500" />
+                    <p className="text-lg font-extrabold">TV Guide</p>
+                    <span className="hidden text-xs text-zinc-400 sm:block">
+                      ↑↓←→ select · Enter watch · Esc close
+                    </span>
+                    <span className="ml-auto text-sm font-semibold text-zinc-300">
+                      {clock}
+                    </span>
+                    <button
+                      onClick={() => setGuideOpen(false)}
+                      aria-label="Close guide"
+                      className="rounded-full bg-white/10 p-2 hover:bg-white/20"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div className="flex gap-2 overflow-x-auto px-4 pb-2 sm:px-6 [-ms-overflow-style:none] scrollbar-none [&::-webkit-scrollbar]:hidden">
+                    {(
+                      [
+                        CATEGORIES[0],
+                        { key: "Favorites" as View, label: "Favorites" },
+                        { key: "Recent" as View, label: "Recent" },
+                        ...CATEGORIES.slice(1),
+                      ] as { key: View; label: string }[]
+                    ).map((cat) => (
+                      <button
+                        key={cat.key}
+                        onClick={() => {
+                          setGuideView(cat.key);
+                          setGuideFocus(0);
+                          setGuideVisible(PAGE_SIZE);
+                        }}
+                        className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-red-400 ${guideView === cat.key ? "bg-red-600 text-white" : "bg-white/5 text-zinc-300 hover:bg-white/10"}`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                    <label className="relative ml-auto hidden shrink-0 sm:block">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                      <input
+                        value={guideSearch}
+                        onChange={(e) => {
+                          setGuideSearch(e.target.value);
+                          setGuideFocus(0);
+                          setGuideVisible(PAGE_SIZE);
+                        }}
+                        placeholder="Search in guide…"
+                        className="w-48 rounded-full border border-white/10 bg-white/5 py-2 pl-9 pr-3 text-sm outline-none placeholder:text-zinc-500 focus:border-red-500"
+                      />
+                    </label>
+                  </div>
+                  <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 sm:px-6">
+                    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+                      {guideChannels
+                        .slice(0, guideVisible)
+                        .map((channel, i) => {
+                          const active = channel.id === current.id;
+                          const focused = i === guideFocus;
+                          return (
+                            <button
+                              key={channel.id}
+                              id={`guide-${i}`}
+                              onClick={() => {
+                                select(channel, true);
+                                setGuideOpen(false);
+                              }}
+                              onMouseEnter={() => focusGuide(i)}
+                              className={`group relative overflow-hidden rounded-2xl border bg-white/4 p-3 text-left transition duration-150 [content-visibility:auto] [contain-intrinsic-size:auto_150px] ${focused ? "scale-[1.03] border-red-500 ring-2 ring-red-500" : "border-white/10"} ${active ? "bg-red-600/20" : ""}`}
+                            >
+                              <span className="absolute left-2 top-2 z-10 rounded-md bg-red-600 px-2 py-0.5 text-xs font-extrabold text-white">
+                                {channel.number}
+                              </span>
+                              {active && (
+                                <span className="absolute right-2 top-2 z-10 flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold">
+                                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                                  LIVE
+                                </span>
+                              )}
+                              <span className="flex h-20 items-center justify-center rounded-xl bg-black/40">
+                                <ChannelLogo channel={channel} />
+                              </span>
+                              <span className="mt-2 block truncate text-sm font-bold">
+                                {channel.name}
+                              </span>
+                              <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
+                                {CATEGORY_LABEL[channel.category]}
+                                {channel.streamType === "youtube" ? (
+                                  <span className="rounded bg-red-600/25 px-1.5 py-0.5 font-semibold text-red-300">
+                                    YouTube
+                                  </span>
+                                ) : (
+                                  channel.quality && (
+                                    <span className="rounded bg-white/10 px-1.5 py-0.5 font-semibold text-zinc-200">
+                                      {channel.quality}
+                                    </span>
+                                  )
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                    {guideChannels.length === 0 && (
+                      <p className="py-12 text-center text-sm text-zinc-500">
+                        No channels in this list
+                      </p>
+                    )}
+                    {guideVisible < guideChannels.length && (
+                      <button
+                        onClick={() => setGuideVisible((v) => v + PAGE_SIZE)}
+                        className="mx-auto mt-4 flex items-center gap-2 rounded-full bg-white/10 px-5 py-2.5 text-sm font-semibold hover:bg-white/20"
+                      >
+                        Show more channels (
+                        {guideChannels.length - guideVisible} left)
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* ===== QUICK OK LIST overlay ===== */}
+              {listOpen && (
+                <div
+                  className="absolute inset-y-0 right-0 z-40 flex w-[86%] max-w-sm flex-col border-l border-white/10 bg-zinc-950/92 shadow-2xl backdrop-blur"
+                  role="dialog"
+                  aria-label="Channel list"
+                >
+                  <div className="flex items-center gap-2 px-4 py-3">
+                    <ListVideo className="h-5 w-5 text-red-500" />
+                    <p className="font-extrabold">
+                      {CATEGORY_LABEL[current.category]} channels
+                    </p>
+                    <span className="text-xs text-zinc-500">
+                      {listChannels.length} channels
+                    </span>
+                    <button
+                      onClick={() => setListOpen(false)}
+                      aria-label="Close list"
+                      className="ml-auto rounded-full bg-white/10 p-2 hover:bg-white/20"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div
+                    className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
+                    onMouseMove={pokeListTimer}
+                  >
+                    {listChannels.map((channel, i) => {
+                      const active = channel.id === current.id;
+                      const focused = i === listFocus;
+                      return (
+                        <button
+                          key={channel.id}
+                          id={`oklist-${i}`}
+                          onClick={() => {
+                            select(channel, true);
+                            setListOpen(false);
+                          }}
+                          onMouseEnter={() => {
+                            setListFocus(i);
+                            pokeListTimer();
+                          }}
+                          className={`mb-1.5 flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition [content-visibility:auto] [contain-intrinsic-size:auto_64px] ${focused ? "scale-[1.02] border-red-500 bg-red-600/20 ring-1 ring-red-500" : "border-transparent bg-white/3"} ${active ? "bg-red-600/15" : ""}`}
+                        >
+                          <span
+                            className={`w-11 shrink-0 text-center text-sm font-extrabold ${active || focused ? "text-red-400" : "text-zinc-400"}`}
+                          >
+                            {channel.number}
+                          </span>
+                          <ChannelLogo channel={channel} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-bold">
+                              {channel.name}
+                            </span>
+                            <span className="block text-[11px] text-zinc-500">
+                              {channel.streamType === "youtube"
+                                ? "YouTube Live"
+                                : channel.quality || "LIVE"}
+                            </span>
+                          </span>
+                          {active && (
+                            <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-red-500" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="px-4 py-2 text-center text-[11px] text-zinc-500">
+                    ↑↓ select · Enter watch · Esc close
+                  </p>
+                </div>
+              )}
+
+              {/* ===== MENU / SETTINGS overlay ===== */}
+              {menuOpen && (
+                <div
+                  className="absolute inset-0 z-40 flex items-end justify-center bg-black/50 sm:items-center"
+                  onClick={() => setMenuOpen(false)}
+                  role="dialog"
+                  aria-label="Menu"
+                >
+                  <div
+                    className="max-h-[92%] w-full max-w-md overflow-y-auto rounded-t-3xl border border-white/10 bg-zinc-950/95 p-5 shadow-2xl backdrop-blur sm:rounded-3xl"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="mb-4 flex items-center gap-2">
+                      <Menu className="h-5 w-5 text-red-500" />
+                      <p className="text-lg font-extrabold">Menu</p>
+                      <span className="ml-auto text-sm text-zinc-400">
+                        {clock}
+                      </span>
+                      <button
+                        onClick={() => setMenuOpen(false)}
+                        aria-label="Close menu"
+                        className="rounded-full bg-white/10 p-2 hover:bg-white/20"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <p className="mb-2 text-xs font-bold uppercase tracking-wide text-zinc-500">
+                      Quality — Best means the highest resolution
+                    </p>
+                    <div className="mb-5 flex flex-wrap gap-2">
+                      {(
+                        [
+                          ["best", "Best"],
+                          ["auto", "Auto"],
+                        ] as [string, string][]
+                      )
+                        .concat(levels.map((h) => [String(h), `${h}p`]))
+                        .map(([value, label]) => (
+                          <button
+                            key={value}
+                            disabled={current.streamType === "youtube"}
+                            onClick={() =>
+                              setQuality(
+                                value === "best" || value === "auto"
+                                  ? value
+                                  : parseInt(value, 10),
+                              )
+                            }
+                            className={`rounded-full px-4 py-2 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-red-400 disabled:opacity-30 ${String(quality) === value ? "bg-red-600 text-white" : "bg-white/5 text-zinc-300 hover:bg-white/10"}`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      {current.streamType === "youtube" && (
+                        <span className="text-xs text-zinc-500">
+                          YouTube sets the quality on YouTube channels (HD
+                          requested)
+                        </span>
+                      )}
+                    </div>
+                    <p className="mb-2 text-xs font-bold uppercase tracking-wide text-zinc-500">
+                      Screen (Aspect)
+                    </p>
+                    <div className="mb-5 flex gap-2">
+                      {(
+                        [
+                          ["fit", "Fit"],
+                          ["fill", "Fill"],
+                          ["stretch", "Stretch"],
+                        ] as [AspectMode, string][]
+                      ).map(([value, label]) => (
+                        <button
+                          key={value}
+                          onClick={() => chooseAspect(value)}
+                          className={`rounded-full px-4 py-2 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-red-400 ${aspect === value ? "bg-red-600 text-white" : "bg-white/5 text-zinc-300 hover:bg-white/10"}`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-zinc-500">
+                      <Moon className="h-3.5 w-3.5" /> Sleep Timer
+                    </p>
+                    <div className="mb-5 flex flex-wrap gap-2">
+                      {[0, 15, 30, 60].map((m) => (
+                        <button
+                          key={m}
+                          onClick={() => chooseSleep(m)}
+                          className={`rounded-full px-4 py-2 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-red-400 ${sleepMinutes === m ? "bg-red-600 text-white" : "bg-white/5 text-zinc-300 hover:bg-white/10"}`}
+                        >
+                          {m === 0 ? "Off" : `${m} min`}
+                        </button>
+                      ))}
+                      {sleepEndsAt && (
+                        <span className="self-center text-xs text-zinc-500">
+                          Turns off at{" "}
+                          {new Intl.DateTimeFormat("en-US", {
+                            timeZone: "Asia/Dhaka",
+                            hour: "numeric",
+                            minute: "2-digit",
+                            hour12: true,
+                          }).format(new Date(sleepEndsAt))}
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        onClick={() => setOnlyWorking((v) => !v)}
+                        aria-pressed={onlyWorking}
+                        className={`rounded-2xl px-4 py-3 text-sm font-semibold ${onlyWorking ? "bg-emerald-600 text-white" : "bg-white/5 text-zinc-200 hover:bg-white/10"}`}
+                      >
+                        Working channels only {onlyWorking ? "On" : "Off"}
+                      </button>
+                      <button
+                        onClick={() => {
+                          setMenuOpen(false);
+                          window.dispatchEvent(
+                            new Event("nbox-install-request"),
+                          );
+                        }}
+                        className="flex items-center justify-center gap-2 rounded-2xl bg-white/5 px-4 py-3 text-sm font-semibold text-zinc-200 hover:bg-white/10"
+                      >
+                        <Download className="h-4 w-4" /> App Install
+                      </button>
+                      <button
+                        onClick={requestFullscreen}
+                        className="flex items-center justify-center gap-2 rounded-2xl bg-red-600 px-4 py-3 text-sm font-bold text-white hover:bg-red-500"
+                      >
+                        <MonitorPlay className="h-4 w-4" /> TV Mode
+                      </button>
+                      <button
+                        onClick={powerOff}
+                        className="flex items-center justify-center gap-2 rounded-2xl bg-white/5 px-4 py-3 text-sm font-semibold text-red-400 hover:bg-white/10"
+                      >
+                        <Power className="h-4 w-4" /> Power off
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ===== STANDBY ===== */}
+              {standby && (
+                <button
+                  onClick={wake}
+                  className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black text-center"
+                  aria-label="Turn TV on"
+                >
+                  <p className="text-6xl font-extrabold tracking-tight text-zinc-200">
+                    {clock}
+                  </p>
+                  <p className="text-xl font-bold text-zinc-500">
+                    N<span className="text-red-600">Box</span> TV
+                  </p>
+                  <p className="mt-4 flex items-center gap-2 text-sm text-zinc-500">
+                    <Power className="h-4 w-4 text-red-500" /> Click, or press
+                    any key, to turn on
+                  </p>
+                </button>
+              )}
             </div>
-            <div className="px-4 pt-3 lg:px-0">
+            <div className="px-4 pt-3 lg:px-6">
               <h1 className="text-xl font-bold">
                 <span className="mr-2 rounded-md bg-red-600 px-2 py-0.5 text-sm font-bold align-middle">
                   {current.number}
@@ -674,87 +1417,98 @@ export default function TvApp() {
                 {CATEGORY_LABEL[current.category]}
                 {current.country ? ` · ${current.country}` : ""}
                 {current.streamType === "youtube"
-                  ? " · অফিসিয়াল YouTube Live"
-                  : `${current.quality ? ` · ${current.quality}` : ""} · Quality “Best” মানে এই চ্যানেলের সবচেয়ে ভালো resolution`}
+                  ? " · Official YouTube Live"
+                  : `${current.quality ? ` · ${current.quality}` : ""} · Quality “Best” means this channel’s highest resolution`}
               </p>
               <p className="mt-2 hidden text-xs text-zinc-500 lg:block">
-                Remote-এর মতো: ↑ ↓ চ্যানেল, ← → শব্দ, নম্বর টিপে সরাসরি
-                চ্যানেল, M শব্দ বন্ধ/চালু, F পুরো পর্দা, B আগের চ্যানেল
+                Like a remote: ↑ ↓ channel, ← → volume, Enter channel list, G
+                Guide, I info, type a number to jump, M mute, F TV Mode, B
+                previous channel, P power
               </p>
             </div>
           </section>
 
           {/* channel list */}
-          <section className="px-4 lg:max-h-[calc(100vh-150px)] lg:overflow-y-auto lg:px-0 lg:pr-1">
+          <section className="px-4 pt-4 lg:hidden">
             <p className="pb-2 text-xs text-zinc-500">
-              {Math.min(visible, filtered.length)} / {filtered.length}টি
-              চ্যানেল দেখানো হচ্ছে
-              {hasMore ? " · নিচে স্ক্রল করলেই আরও আসবে" : ""}
+              Showing {Math.min(visible, filtered.length)} / {filtered.length}{" "}
+              channels
+              {hasMore ? " · scroll down for more" : ""}
             </p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {filtered.slice(0, visible).map((channel) => {
                 const active = channel.id === current.id;
-                const isOffline = !!offline[channel.name] && !active && channel.streamType !== "youtube";
-                const isFav = favoriteSet.has(channelKey(channel));
+                const isOffline =
+                  !!offline[channel.name] &&
+                  !active &&
+                  channel.streamType !== "youtube";
+                const isFav = isFavoriteChannel(channel);
                 return (
                   <div
                     key={channel.id}
                     id={`ch-${channel.id}`}
-                    className={`flex items-center gap-1 rounded-xl border p-2.5 transition [content-visibility:auto] [contain-intrinsic-size:auto_64px] ${
+                    className={`relative flex flex-col rounded-2xl border p-3 transition [content-visibility:auto] [contain-intrinsic-size:auto_150px] ${
                       active
                         ? "border-red-500 bg-red-600/15"
-                        : "border-white/5 bg-white/[0.03] hover:bg-white/[0.07]"
+                        : "border-white/5 bg-white/3 hover:bg-white/[0.07]"
                     } ${isOffline ? "opacity-50" : ""}`}
                   >
                     <button
                       onClick={() => select(channel)}
-                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      className="flex min-w-0 flex-1 flex-col text-left outline-none focus-visible:ring-2 focus-visible:ring-red-400"
                     >
-                    <span
-                      className={`w-11 shrink-0 text-center text-sm font-extrabold ${
-                        active ? "text-red-400" : "text-zinc-400"
-                      }`}
-                    >
-                      {channel.number}
-                    </span>
-                    <ChannelLogo channel={channel} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold">
-                        {channel.name}
+                      <span className="absolute left-2 top-2 z-10 rounded-md bg-red-600 px-2 py-0.5 text-xs font-extrabold text-white">
+                        {channel.number}
                       </span>
-                      <span className="block truncate text-xs text-zinc-500">
-                        {CATEGORY_LABEL[channel.category]}
-                        {channel.country ? ` · ${channel.country}` : ""}
+                      <span className="flex h-20 w-full items-center justify-center rounded-xl bg-black/40">
+                        <ChannelLogo channel={channel} />
                       </span>
-                    </span>
-                    {isOffline && (
-                      <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-amber-300">
-                        চলছে না
-                      </span>
-                    )}
-                    {channel.streamType === "youtube" ? (
-                      <span className="shrink-0 rounded bg-red-600/20 px-1.5 py-0.5 text-[11px] font-semibold text-red-300">
-                        YouTube
-                      </span>
-                    ) : (
-                      channel.quality && (
-                        <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-300">
-                          {channel.quality}
+                      <span className="min-w-0 flex-1 pt-2">
+                        <span className="block truncate text-sm font-bold">
+                          {channel.name}
                         </span>
-                      )
-                    )}
-                    {active && (
-                      <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-red-500" />
-                    )}
+                        <span className="block truncate text-xs text-zinc-500">
+                          {CATEGORY_LABEL[channel.category]}
+                          {channel.country ? ` · ${channel.country}` : ""}
+                        </span>
+                      </span>
+                      {isOffline && (
+                        <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-amber-300">
+                          Not working
+                        </span>
+                      )}
+                      {channel.streamType === "youtube" ? (
+                        <span className="shrink-0 rounded bg-red-600/20 px-1.5 py-0.5 text-[11px] font-semibold text-red-300">
+                          YouTube
+                        </span>
+                      ) : (
+                        channel.quality && (
+                          <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-300">
+                            {channel.quality}
+                          </span>
+                        )
+                      )}
+                      {active && (
+                        <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-red-500" />
+                      )}
                     </button>
                     <button
                       onClick={() => toggleFavorite(channel)}
-                      aria-label={isFav ? `${channel.name} প্রিয় থেকে সরান` : `${channel.name} প্রিয়তে যোগ করুন`}
+                      aria-label={
+                        isFav
+                          ? `Remove ${channel.name} from favorites`
+                          : `Add ${channel.name} to favorites`
+                      }
                       aria-pressed={isFav}
-                      title={isFav ? "প্রিয় থেকে সরান" : "প্রিয়তে যোগ করুন"}
-                      className={`shrink-0 rounded-full p-2 transition hover:bg-white/10 ${isFav ? "text-red-500" : "text-zinc-500 hover:text-red-400"}`}
+                      title={
+                        isFav ? "Remove from favorites" : "Add to favorites"
+                      }
+                      className={`absolute bottom-2 right-2 shrink-0 rounded-full p-2 transition hover:bg-white/10 ${isFav ? "text-red-500" : "text-zinc-500 hover:text-red-400"}`}
                     >
-                      <Heart className="h-[18px] w-[18px]" fill={isFav ? "currentColor" : "none"} />
+                      <Heart
+                        className="h-4.5 w-4.5"
+                        fill={isFav ? "currentColor" : "none"}
+                      />
                     </button>
                   </div>
                 );
@@ -765,23 +1519,27 @@ export default function TvApp() {
                 {category === "Favorites" && !search ? (
                   <>
                     <Heart className="mx-auto mb-3 h-8 w-8 text-zinc-600" />
-                    <p className="font-medium text-zinc-400">এখনো কোনো প্রিয় চ্যানেল নেই</p>
+                    <p className="font-medium text-zinc-400">
+                      No favorite channels yet
+                    </p>
                     <p className="mt-1">
-                      যেকোনো চ্যানেলের পাশের ♥ button-এ চাপ দিলেই সেটা এখানে
-                      জমা হবে, পরে এক চাপেই খুঁজে পাবেন।
+                      Tap the ♥ button on any channel and it will be saved here
+                      for one-tap access later.
                     </p>
                   </>
                 ) : category === "Recent" && !search ? (
                   <>
                     <Clock className="mx-auto mb-3 h-8 w-8 text-zinc-600" />
-                    <p className="font-medium text-zinc-400">এখনো কিছু দেখা হয়নি</p>
+                    <p className="font-medium text-zinc-400">
+                      Nothing watched yet
+                    </p>
                     <p className="mt-1">
-                      চ্যানেল দেখা শুরু করলেই শেষ দেখা ২০টা চ্যানেল এখানে
-                      নিজে থেকে জমা হবে।
+                      Start watching and your last 20 channels will appear here
+                      automatically.
                     </p>
                   </>
                 ) : (
-                  <p>কোনো চ্যানেল পাওয়া যায়নি। অন্য নাম লিখে দেখুন।</p>
+                  <p>No channels found. Try another name.</p>
                 )}
               </div>
             )}
@@ -790,48 +1548,85 @@ export default function TvApp() {
                 ref={sentinelRef}
                 className="flex items-center justify-center gap-2 py-5 text-sm text-zinc-500"
               >
-                <Loader2 className="h-4 w-4 animate-spin" /> আরও চ্যানেল
-                আসছে…
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading more
+                channels…
               </div>
             )}
           </section>
         </div>
 
         <footer className="px-4 pt-8 text-center text-xs leading-relaxed text-zinc-600 lg:px-0">
-          চ্যানেলগুলো publicly available free stream (iptv-org) আর বড়
-          বাংলা/Indian চ্যানেলের অফিসিয়াল YouTube Live থেকে আসে — কোনো
-          paid/premium চ্যানেল এখানে নেই। কোনো stream বন্ধ থাকলে, এলাকাভেদে
-          না চললে, বা YouTube চ্যানেলটি ওই মুহূর্তে live না থাকলে সেটি আমাদের
-          হাতে নেই; resolution নির্ভর করে প্রতিটি চ্যানেলের নিজের source-এর ওপর।
+          Channels come from publicly available free streams (iptv-org) and the
+          official YouTube Live of major Bangla/Indian channels — there are no
+          paid/premium channels here. A stream may be down, blocked in your
+          area, or a YouTube channel may not be live at that moment; resolution
+          depends on each channel’s own source.
         </footer>
       </main>
       {/* mobile bottom navigation */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-zinc-950/95 backdrop-blur lg:hidden">
         <div className="mx-auto grid max-w-md grid-cols-5">
           {[
-            { label: "সব", icon: Home, active: category === "All", action: () => setCategory("All") },
-            { label: "প্রিয়", icon: Heart, active: category === "Favorites", action: () => setCategory("Favorites") },
-            { label: "সাম্প্রতিক", icon: Clock, active: category === "Recent", action: () => setCategory("Recent") },
             {
-              label: "খুঁজুন",
+              label: "All",
+              icon: Home,
+              active: category === "All",
+            },
+            {
+              label: "Favorites",
+              icon: Heart,
+              active: category === "Favorites",
+            },
+            {
+              label: "Recent",
+              icon: Clock,
+              active: category === "Recent",
+            },
+            {
+              label: "Search",
               icon: Search,
               active: false,
-              action: () => {
-                searchRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-                setTimeout(() => searchRef.current?.focus(), 350);
-              },
             },
-            { label: "রিমোট", icon: Tv, active: remoteOpen, action: () => setRemoteOpen(true) },
+            {
+              label: "Remote",
+              icon: Tv,
+              active: remoteOpen,
+            },
           ].map((item) => (
             <button
               key={item.label}
-              onClick={item.action}
+              onClick={() => {
+                switch (item.label) {
+                  case "All":
+                  case "Favorites":
+                  case "Recent":
+                    setCategory(item.label);
+                    break;
+                  case "Search":
+                    searchRef.current?.scrollIntoView({
+                      behavior: "smooth",
+                      block: "center",
+                    });
+                    setTimeout(() => searchRef.current?.focus(), 350);
+                    break;
+                  case "Remote":
+                    setRemoteOpen(true);
+                    break;
+                }
+              }}
               aria-pressed={item.active}
               className={`flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium ${
                 item.active ? "text-red-500" : "text-zinc-400"
               }`}
             >
-              <item.icon className="h-5 w-5" fill={item.label === "প্রিয়" && item.active ? "currentColor" : "none"} />
+              <item.icon
+                className="h-5 w-5"
+                fill={
+                  item.label === "Favorites" && item.active
+                    ? "currentColor"
+                    : "none"
+                }
+              />
               {item.label}
             </button>
           ))}
@@ -844,19 +1639,19 @@ export default function TvApp() {
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"
           onClick={() => setRemoteOpen(false)}
           role="dialog"
-          aria-label="রিমোট"
+          aria-label="Remote"
         >
           <div
-            className="max-h-[92vh] w-full max-w-[320px] overflow-y-auto rounded-[2rem] border border-white/10 bg-zinc-900 p-5 shadow-2xl"
+            className="max-h-[92vh] w-full max-w-[320px] overflow-y-auto rounded-4xl border border-white/10 bg-zinc-900 p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-center justify-between">
               <p className="flex items-center gap-2 font-bold">
-                <Tv className="h-5 w-5 text-red-500" /> রিমোট
+                <Tv className="h-5 w-5 text-red-500" /> Remote
               </p>
               <button
                 onClick={() => setRemoteOpen(false)}
-                aria-label="রিমোট বন্ধ করুন"
+                aria-label="Remote Power off"
                 className="rounded-full bg-white/10 p-2 hover:bg-white/20"
               >
                 <X className="h-4 w-4" />
@@ -868,7 +1663,9 @@ export default function TvApp() {
                 {typed || current.number}
               </p>
               <p className="mt-1 truncate text-xs text-zinc-400">
-                {typed ? "নম্বর লিখছেন… যান চাপুন বা একটু অপেক্ষা করুন" : current.name}
+                {typed
+                  ? "Typing a number… press Go or wait a moment"
+                  : current.name}
               </p>
             </div>
 
@@ -886,9 +1683,9 @@ export default function TvApp() {
                 onClick={goBack}
                 disabled={!canBack}
                 className="flex flex-col items-center justify-center rounded-2xl bg-white/[0.07] py-2 text-xs font-semibold hover:bg-white/15 disabled:opacity-30"
-                title="আগের চ্যানেলে ফিরুন"
+                title="Back to previous channel"
               >
-                <Undo2 className="h-5 w-5" /> ফিরুন
+                <Undo2 className="h-5 w-5" /> Back
               </button>
               <button
                 onClick={() => handleDigit("0")}
@@ -906,31 +1703,49 @@ export default function TvApp() {
                 disabled={!typed}
                 className="rounded-2xl bg-red-600 py-3 text-sm font-bold hover:bg-red-500 disabled:opacity-30"
               >
-                যান
+                Go
               </button>
             </div>
 
             <div className="mt-3 grid grid-cols-2 gap-2">
-              <div className="rounded-2xl bg-white/[0.05] p-2">
-                <p className="pb-1 text-center text-[11px] font-semibold text-zinc-400">চ্যানেল</p>
+              <div className="rounded-2xl bg-white/5 p-2">
+                <p className="pb-1 text-center text-[11px] font-semibold text-zinc-400">
+                  Channel
+                </p>
                 <div className="flex gap-2">
-                  <button onClick={() => step(-1)} aria-label="আগের চ্যানেল (CH -)" className="flex flex-1 items-center justify-center rounded-xl bg-white/10 py-2.5 hover:bg-white/20">
+                  <button
+                    onClick={() => step(-1)}
+                    aria-label="Previous channel (CH -)"
+                    className="flex flex-1 items-center justify-center rounded-xl bg-white/10 py-2.5 hover:bg-white/20"
+                  >
                     <ChevronDown className="h-5 w-5" />
                   </button>
-                  <button onClick={() => step(1)} aria-label="পরের চ্যানেল (CH +)" className="flex flex-1 items-center justify-center rounded-xl bg-white/10 py-2.5 hover:bg-white/20">
+                  <button
+                    onClick={() => step(1)}
+                    aria-label="Next channel (CH +)"
+                    className="flex flex-1 items-center justify-center rounded-xl bg-white/10 py-2.5 hover:bg-white/20"
+                  >
                     <ChevronUp className="h-5 w-5" />
                   </button>
                 </div>
               </div>
-              <div className="rounded-2xl bg-white/[0.05] p-2">
+              <div className="rounded-2xl bg-white/5 p-2">
                 <p className="pb-1 text-center text-[11px] font-semibold text-zinc-400">
-                  শব্দ {muted ? "বন্ধ" : `${Math.round(volume * 100)}%`}
+                  Volume {muted ? "Muted" : `${Math.round(volume * 100)}%`}
                 </p>
                 <div className="flex gap-2">
-                  <button onClick={() => adjustVolume(-0.1)} aria-label="শব্দ কমান (VOL -)" className="flex flex-1 items-center justify-center rounded-xl bg-white/10 py-2.5 hover:bg-white/20">
+                  <button
+                    onClick={() => adjustVolume(-0.1)}
+                    aria-label="Volume down (VOL -)"
+                    className="flex flex-1 items-center justify-center rounded-xl bg-white/10 py-2.5 hover:bg-white/20"
+                  >
                     <ChevronDown className="h-5 w-5" />
                   </button>
-                  <button onClick={() => adjustVolume(0.1)} aria-label="শব্দ বাড়ান (VOL +)" className="flex flex-1 items-center justify-center rounded-xl bg-white/10 py-2.5 hover:bg-white/20">
+                  <button
+                    onClick={() => adjustVolume(0.1)}
+                    aria-label="Volume up (VOL +)"
+                    className="flex flex-1 items-center justify-center rounded-xl bg-white/10 py-2.5 hover:bg-white/20"
+                  >
                     <ChevronUp className="h-5 w-5" />
                   </button>
                 </div>
@@ -942,32 +1757,66 @@ export default function TvApp() {
                 onClick={toggleMute}
                 className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold hover:bg-white/15"
               >
-                {muted ? <VolumeX className="h-5 w-5 text-red-400" /> : <Volume2 className="h-5 w-5" />}
-                {muted ? "শব্দ চালু" : "শব্দ বন্ধ"}
+                {muted ? (
+                  <VolumeX className="h-5 w-5 text-red-400" />
+                ) : (
+                  <Volume2 className="h-5 w-5" />
+                )}
+                {muted ? "Unmute" : "Mute"}
               </button>
               <button
                 onClick={() => toggleFavorite(current)}
-                aria-pressed={favoriteSet.has(channelKey(current))}
-                className={`flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold hover:bg-white/15 ${favoriteSet.has(channelKey(current)) ? "text-red-500" : ""}`}
+                aria-pressed={isFavoriteChannel(current)}
+                className={`flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold hover:bg-white/15 ${isFavoriteChannel(current) ? "text-red-500" : ""}`}
               >
-                <Heart className="h-5 w-5" fill={favoriteSet.has(channelKey(current)) ? "currentColor" : "none"} />
-                প্রিয়
+                <Heart
+                  className="h-5 w-5"
+                  fill={isFavoriteChannel(current) ? "currentColor" : "none"}
+                />
+                Favorite
               </button>
-              <button
-                onClick={() => setPlayPauseNonce((n) => n + 1)}
-                disabled={current.streamType === "youtube"}
-                title={current.streamType === "youtube" ? "YouTube চ্যানেলে player-এর ভেতর থেকেই বন্ধ/চালু করুন" : "বন্ধ / চালু"}
-                className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold hover:bg-white/15 disabled:opacity-30"
-              >
-                <span className="flex"><Play className="h-5 w-5" /><Pause className="h-5 w-5" /></span>
-                বন্ধ/চালু
-              </button>
+              <div className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold">
+                <span className="flex items-center gap-1.5 text-red-500">
+                  <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />
+                  LIVE
+                </span>
+                Live TV
+              </div>
               <button
                 onClick={requestFullscreen}
                 className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold hover:bg-white/15"
               >
                 <Maximize className="h-5 w-5" />
-                পুরো পর্দা
+                Fullscreen
+              </button>
+            </div>
+            <div className="mt-3 grid grid-cols-4 gap-2">
+              <button
+                onClick={openGuide}
+                className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold hover:bg-white/15"
+              >
+                <LayoutGrid className="h-5 w-5" /> GUIDE
+              </button>
+              <button
+                onClick={openList}
+                className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold hover:bg-white/15"
+              >
+                <ListVideo className="h-5 w-5" /> List
+              </button>
+              <button
+                onClick={() => {
+                  setRemoteOpen(false);
+                  setMenuOpen(true);
+                }}
+                className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold hover:bg-white/15"
+              >
+                <Menu className="h-5 w-5" /> MENU
+              </button>
+              <button
+                onClick={powerOff}
+                className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold text-red-400 hover:bg-white/15"
+              >
+                <Power className="h-5 w-5" /> Power
               </button>
             </div>
           </div>

@@ -4,11 +4,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
 import {
   Heart,
+  Info,
+  LayoutGrid,
+  ListVideo,
   Loader2,
-  Maximize,
-  Pause,
+  Menu,
+  MonitorPlay,
   PictureInPicture2,
   Play,
+  Power,
   RotateCcw,
   SkipBack,
   SkipForward,
@@ -19,7 +23,8 @@ import {
 } from "lucide-react";
 import type { Channel } from "@/lib/types";
 
-type QualityMode = "best" | "auto" | number; // number = height, e.g. 720
+export type QualityMode = "best" | "auto" | number; // number = height, e.g. 720
+export type AspectMode = "fit" | "fill" | "stretch";
 
 interface Props {
   channel: Channel;
@@ -35,9 +40,19 @@ interface Props {
   canBack?: boolean;
   onBack?: () => void;
   onOpenRemote?: () => void;
-  /** Increment to trigger play/pause or fullscreen from the remote */
-  playPauseNonce?: number;
-  fullscreenNonce?: number;
+  /** Full TV: aspect ratio, standby, quality lifted to TvApp (menu) */
+  aspect?: AspectMode;
+  standby?: boolean;
+  quality?: QualityMode;
+  onQualityChange?: (q: QualityMode) => void;
+  onLevelsChange?: (levels: number[]) => void;
+  onResolutionChange?: (r: string | null) => void;
+  onInfo?: () => void;
+  onGuide?: () => void;
+  onMenu?: () => void;
+  onPower?: () => void;
+  onOpenList?: () => void;
+  onToggleFullscreen?: () => void;
   /** All stream fallbacks failed for this channel (by name) */
   onChannelFailed?: (name: string) => void;
   /** This channel is actually playing (by name) */
@@ -57,8 +72,18 @@ export default function Player({
   canBack,
   onBack,
   onOpenRemote,
-  playPauseNonce = 0,
-  fullscreenNonce = 0,
+  aspect = "fit",
+  standby = false,
+  quality = "best",
+  onQualityChange,
+  onLevelsChange,
+  onResolutionChange,
+  onInfo,
+  onGuide,
+  onMenu,
+  onPower,
+  onOpenList,
+  onToggleFullscreen,
   onChannelFailed,
   onChannelPlaying,
 }: Props) {
@@ -68,19 +93,25 @@ export default function Player({
   const stallRef = useRef(0);
   const qualityRef = useRef<QualityMode>("best");
 
-  const [status, setStatus] = useState<"loading" | "playing" | "error">("loading");
-  const [playing, setPlaying] = useState(false);
+  const [status, setStatus] = useState<"loading" | "playing" | "error">(
+    "loading",
+  );
+  const [youtubeStatusKey, setYoutubeStatusKey] = useState<string | null>(null);
   const [playBlocked, setPlayBlocked] = useState(false);
   const [levels, setLevels] = useState<number[]>([]); // available heights
-  const [quality, setQuality] = useState<QualityMode>("best");
   const [resolution, setResolution] = useState<string | null>(null);
   const [viaProxy, setViaProxy] = useState(false);
   const [autoFallback, setAutoFallback] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
   const [attempt, setAttempt] = useState({ i: 1, total: 1 });
-  const isYouTube = channel.streamType === "youtube" && !!channel.youtubeChannelId;
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isYouTube =
+    channel.streamType === "youtube" && !!channel.youtubeChannelId;
 
-  qualityRef.current = quality;
+  useEffect(() => {
+    qualityRef.current = quality;
+  }, [quality]);
 
   const applyQuality = useCallback((mode: QualityMode) => {
     const hls = hlsRef.current;
@@ -105,9 +136,12 @@ export default function Player({
   }, []);
 
   useEffect(() => {
+    if (standby) {
+      const v = videoRef.current;
+      if (v) v.pause();
+      return;
+    }
     if (isYouTube) {
-      setStatus("loading");
-      setPlayBlocked(false);
       return;
     }
     const video = videoRef.current;
@@ -127,12 +161,8 @@ export default function Player({
     // Fallback chain: direct primary -> proxy primary -> direct
     // alternate -> proxy alternate -> ... (up to 3 stream URLs).
     // Free streams die often; one dead URL must not kill the channel.
-    const streamUrls = channel.streamUrls?.length
-      ? channel.streamUrls
-      : [channel.streamUrl];
-    const proxyUrls = channel.proxyUrls?.length
-      ? channel.proxyUrls
-      : [channel.proxyUrl];
+    const streamUrls = [channel.streamUrl];
+    const proxyUrls = [channel.proxyUrl];
     const attempts: { url: string; proxy: boolean }[] = [];
     streamUrls.forEach((u, i) => {
       // Browsers block http:// streams on https:// pages (mixed
@@ -203,6 +233,7 @@ export default function Player({
             ...new Set(hls.levels.map((l) => l.height).filter((h) => h > 0)),
           ].sort((a, b) => b - a);
           setLevels(heights);
+          onLevelsChange?.(heights);
           applyQuality(qualityRef.current);
           tryPlay();
         });
@@ -211,24 +242,23 @@ export default function Player({
             stallRef.current += 1;
             // Best quality keeps stalling on this connection: fall to Auto.
             if (qualityRef.current === "best" && stallRef.current >= 4) {
-              setQuality("auto");
+              onQualityChange?.("auto");
               setAutoFallback(true);
               hls.currentLevel = -1;
             }
             return;
           }
           if (!data.fatal) return;
-          if (
-            data.type === Hls.ErrorTypes.MEDIA_ERROR &&
-            !mediaRecovered
-          ) {
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) {
             mediaRecovered = true;
             hls.recoverMediaError();
             return;
           }
           fail();
         });
-      } else if (videoRef.current?.canPlayType("application/vnd.apple.mpegurl")) {
+      } else if (
+        videoRef.current?.canPlayType("application/vnd.apple.mpegurl")
+      ) {
         videoRef.current.src = url;
         tryPlay();
       } else {
@@ -262,7 +292,7 @@ export default function Player({
       video.load();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channel.id, retryNonce]);
+  }, [channel.id, retryNonce, standby]);
 
   // volume / mute sync
   useEffect(() => {
@@ -278,61 +308,69 @@ export default function Player({
     if (!video) return;
     const update = () => {
       if (video.videoWidth > 0) {
-        setResolution(`${video.videoWidth}×${video.videoHeight}`);
+        const r = `${video.videoWidth}×${video.videoHeight}`;
+        setResolution(r);
+        onResolutionChange?.(r);
       }
     };
     const onPlaying = () => {
       setStatus("playing");
-      setPlaying(true);
       setPlayBlocked(false);
       update();
     };
-    const onPause = () => setPlaying(false);
     const onWaiting = () => {
       if (status !== "error") setStatus((s) => (s === "error" ? s : "loading"));
     };
     video.addEventListener("playing", onPlaying);
-    video.addEventListener("pause", onPause);
     video.addEventListener("resize", update);
     video.addEventListener("loadedmetadata", update);
     video.addEventListener("waiting", onWaiting);
     return () => {
       video.removeEventListener("playing", onPlaying);
-      video.removeEventListener("pause", onPause);
       video.removeEventListener("resize", update);
       video.removeEventListener("loadedmetadata", update);
       video.removeEventListener("waiting", onWaiting);
     };
-  }, [status]);
+  }, [status, onResolutionChange]);
 
-  const togglePlay = () => {
+  // Live TV cannot be paused. This only starts playback when the
+  // browser blocked autoplay.
+  const startPlay = () => {
     const video = videoRef.current;
     if (!video) return;
-    if (video.paused) {
-      setPlayBlocked(false);
-      video.play().catch(() => setPlayBlocked(true));
-    } else {
-      video.pause();
-    }
+    setPlayBlocked(false);
+    video.play().catch(() => setPlayBlocked(true));
   };
 
   const toggleFullscreen = () => {
+    if (onToggleFullscreen) {
+      onToggleFullscreen();
+      return;
+    }
     const el = wrapRef.current;
     if (!el) return;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else el.requestFullscreen().catch(() => {});
   };
 
-  // Remote panel signals (nonce 0 = initial render, ignore)
+  // Auto-hiding controls, like a real TV: fade out after ~3.5s idle
+  // while playing; any mouse/touch/key activity brings them back.
+  const pokeControls = useCallback(() => {
+    setControlsVisible(true);
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setControlsVisible(false), 3500);
+  }, []);
   useEffect(() => {
-    if (playPauseNonce > 0 && !isYouTube) togglePlay();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playPauseNonce]);
-
-  useEffect(() => {
-    if (fullscreenNonce > 0) toggleFullscreen();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fullscreenNonce]);
+    hideTimer.current = setTimeout(() => setControlsVisible(false), 3500);
+    const onKey = () => pokeControls();
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+    };
+  }, [pokeControls, channel.id]);
+  const showControls =
+    controlsVisible || status !== "playing" || playBlocked || standby;
 
   const togglePip = async () => {
     const video = videoRef.current as
@@ -352,49 +390,74 @@ export default function Player({
     }
   };
 
-  const onQualityChange = (value: string) => {
+  const handleQualitySelect = (value: string) => {
     const mode: QualityMode =
       value === "best" || value === "auto" ? value : parseInt(value, 10);
-    setQuality(mode);
+    onQualityChange?.(mode);
     setAutoFallback(false);
     stallRef.current = 0;
     applyQuality(mode);
   };
 
+  const youtubeSessionKey = `${channel.id}-${retryNonce}-${standby}`;
+  const displayStatus = standby
+    ? "loading"
+    : isYouTube && youtubeStatusKey !== youtubeSessionKey
+      ? "loading"
+      : status;
+
   return (
     <div
       ref={wrapRef}
-      className="relative aspect-video w-full overflow-hidden bg-black lg:rounded-2xl"
+      onMouseMove={pokeControls}
+      onTouchStart={pokeControls}
+      onDoubleClick={toggleFullscreen}
+      className={`absolute inset-0 overflow-hidden bg-black ${showControls ? "" : "cursor-none"}`}
     >
-      {isYouTube ? (
+      {isYouTube && !standby ? (
         <iframe
           key={`${channel.id}-${retryNonce}-${muted ? "muted" : "sound"}`}
-          src={`https://www.youtube.com/embed/live_stream?channel=${channel.youtubeChannelId}&autoplay=1&mute=${muted ? 1 : 0}&rel=0`}
+          src={`https://www.youtube.com/embed/live_stream?channel=${channel.youtubeChannelId}&autoplay=1&mute=${muted ? 1 : 0}&controls=0&disablekb=1&rel=0&modestbranding=1&fs=0&iv_load_policy=3&playsinline=1&vq=hd1080`}
           title={`${channel.name} — YouTube Live`}
-          className="h-full w-full"
+          className={`pointer-events-none absolute ${
+            aspect === "fill"
+              ? "left-1/2 top-1/2 h-[56.25vw] min-h-full w-[177.78vh] min-w-full -translate-x-1/2 -translate-y-1/2"
+              : "inset-0 h-full w-full"
+          }`}
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
           allowFullScreen
           referrerPolicy="strict-origin-when-cross-origin"
           onLoad={() => {
+            setYoutubeStatusKey(youtubeSessionKey);
             setStatus("playing");
-            setPlaying(true);
+            setPlayBlocked(false);
             onChannelPlaying?.(channel.name);
           }}
-          onError={() => setStatus("error")}
+          onError={() => {
+            setYoutubeStatusKey(youtubeSessionKey);
+            setStatus("error");
+          }}
         />
       ) : (
         <video
           ref={videoRef}
-          className="h-full w-full"
+          className={`h-full w-full ${
+            aspect === "fill"
+              ? "object-cover"
+              : aspect === "stretch"
+                ? "object-fill"
+                : "object-contain"
+          }`}
           playsInline
           autoPlay
           muted={muted}
-          onClick={togglePlay}
         />
       )}
 
       {/* resolution badge */}
-      <div className="absolute right-3 top-3 flex items-center gap-2">
+      <div
+        className={`absolute right-3 top-3 flex items-center gap-2 transition-opacity duration-300 ${showControls ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      >
         {viaProxy && (
           <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white/80 backdrop-blur">
             proxy
@@ -406,64 +469,64 @@ export default function Player({
       </div>
 
       {/* loading */}
-      {status === "loading" && !playBlocked && (
+      {displayStatus === "loading" && !playBlocked && (
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/40">
           <Loader2 className="h-10 w-10 animate-spin text-red-500" />
           <p className="text-sm text-white/90">
-            {channel.number} · {channel.name} চালু হচ্ছে…
+            {channel.number} · {channel.name} is loading…
           </p>
           {attempt.total > 1 && attempt.i > 1 && (
             <p className="text-xs text-white/60">
-              চ্যানেল খোলা হচ্ছে… (চেষ্টা {attempt.i}/{attempt.total})
+              Opening channel… (attempt {attempt.i}/{attempt.total})
             </p>
           )}
         </div>
       )}
 
       {/* autoplay blocked */}
-      {playBlocked && status !== "error" && (
+      {playBlocked && !isYouTube && displayStatus !== "error" && (
         <button
-          onClick={togglePlay}
+          onClick={startPlay}
           className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/60"
-          aria-label="চালু করুন"
+          aria-label="Play"
         >
           <span className="flex h-20 w-20 items-center justify-center rounded-full bg-red-600 shadow-lg shadow-red-900/50">
             <Play className="ml-1 h-10 w-10 text-white" fill="currentColor" />
           </span>
-          <span className="text-sm font-medium text-white">দেখতে ক্লিক করুন</span>
+          <span className="text-sm font-medium text-white">Click to watch</span>
         </button>
       )}
 
       {/* error */}
-      {status === "error" && (
+      {displayStatus === "error" && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-zinc-950/90 px-6 text-center">
           <p className="text-lg font-semibold text-white">
-            এই চ্যানেলটি এখন চলছে না
+            This channel is not available right now
           </p>
           <p className="max-w-sm text-sm text-zinc-400">
             {isYouTube
-              ? `${channel.name}-এর YouTube live এখন চালু নাও থাকতে পারে — অনেক চ্যানেল শুধু অনুষ্ঠান/সংবাদের সময় live হয়। আবার চেষ্টা করুন, না হলে পরের চ্যানেলে যান।`
-              : `${channel.name}-এর stream এখন বন্ধ থাকতে পারে, অথবা আপনার এলাকা থেকে দেখা যাচ্ছে না। আবার চেষ্টা করুন, না হলে পরের চ্যানেলে যান।`}
+              ? `${channel.name}'s YouTube live may not be on right now — many channels only go live during programmes or news bulletins. Try again, or go to the next channel.`
+              : `${channel.name}'s stream may be down, or it may not be available in your area. Try again, or go to the next channel.`}
           </p>
           <div className="flex gap-3">
             <button
               onClick={() => setRetryNonce((n) => n + 1)}
               className="flex items-center gap-2 rounded-full bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-500"
             >
-              <RotateCcw className="h-4 w-4" /> আবার চেষ্টা
+              <RotateCcw className="h-4 w-4" /> Retry
             </button>
             <button
               onClick={onNext}
               className="flex items-center gap-2 rounded-full bg-white/10 px-5 py-2.5 text-sm font-semibold text-white hover:bg-white/20"
             >
-              পরের চ্যানেল <SkipForward className="h-4 w-4" />
+              Next channel <SkipForward className="h-4 w-4" />
             </button>
           </div>
         </div>
       )}
 
       {/* unmute pill */}
-      {muted && status === "playing" && (
+      {muted && displayStatus === "playing" && (
         <button
           onClick={() => {
             onVolumeChange(1);
@@ -471,38 +534,28 @@ export default function Player({
           }}
           className="absolute bottom-20 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-lg hover:bg-red-500"
         >
-          <VolumeX className="h-4 w-4" /> শব্দ চালু করুন
+          <VolumeX className="h-4 w-4" /> Turn sound on
         </button>
       )}
 
       {/* controls */}
-      <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-3 pb-2.5 pt-10 sm:gap-2 sm:px-4">
+      <div
+        className={`absolute inset-x-0 bottom-0 flex items-center gap-1 overflow-x-auto bg-linear-to-t from-black/90 via-black/50 to-transparent px-3 pb-2.5 pt-10 transition-opacity duration-300 [-ms-overflow-style:none] scrollbar-none [&::-webkit-scrollbar]:hidden sm:gap-2 sm:px-4 ${showControls ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      >
         <button
           onClick={onPrev}
           className="rounded-full p-2 text-white hover:bg-white/15"
-          aria-label="আগের চ্যানেল"
-          title="আগের চ্যানেল"
+          aria-label="Previous channel"
+          title="Previous channel"
         >
           <SkipBack className="h-5 w-5" />
         </button>
-        {!isYouTube && (
-        <button
-          onClick={togglePlay}
-          className="rounded-full p-2 text-white hover:bg-white/15"
-          aria-label={playing ? "বন্ধ করুন" : "চালু করুন"}
-        >
-          {playing ? (
-            <Pause className="h-5 w-5" fill="currentColor" />
-          ) : (
-            <Play className="h-5 w-5" fill="currentColor" />
-          )}
-        </button>
-        )}
+        {/* Live TV: no pause button, like a set-top box */}
         <button
           onClick={onNext}
           className="rounded-full p-2 text-white hover:bg-white/15"
-          aria-label="পরের চ্যানেল"
-          title="পরের চ্যানেল"
+          aria-label="Next channel"
+          title="Next channel"
         >
           <SkipForward className="h-5 w-5" />
         </button>
@@ -510,7 +563,7 @@ export default function Player({
         <button
           onClick={() => onMutedChange(!muted)}
           className="rounded-full p-2 text-white hover:bg-white/15"
-          aria-label={muted ? "শব্দ চালু" : "শব্দ বন্ধ"}
+          aria-label={muted ? "Unmute" : "Mute"}
         >
           {muted || volume === 0 ? (
             <VolumeX className="h-5 w-5" />
@@ -519,23 +572,27 @@ export default function Player({
           )}
         </button>
         {!isYouTube && (
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={muted ? 0 : volume}
-          onChange={(e) => {
-            const v = parseFloat(e.target.value);
-            onVolumeChange(v);
-            if (v > 0 && muted) onMutedChange(false);
-          }}
-          className="hidden w-20 accent-red-500 sm:block"
-          aria-label="শব্দের পরিমাণ"
-        />
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={muted ? 0 : volume}
+            onChange={(e) => {
+              const v = parseFloat(e.target.value);
+              onVolumeChange(v);
+              if (v > 0 && muted) onMutedChange(false);
+            }}
+            className="hidden w-20 accent-red-500 sm:block"
+            aria-label="Volume"
+          />
         )}
 
-        <div className="min-w-0 flex-1 px-2">
+        <button
+          onClick={onInfo}
+          className="min-w-22.5 flex-1 px-2 text-left"
+          title="Channel info (I)"
+        >
           <p className="truncate text-sm font-semibold text-white">
             <span className="mr-2 rounded bg-red-600 px-1.5 py-0.5 text-xs font-bold">
               {channel.number}
@@ -544,71 +601,117 @@ export default function Player({
           </p>
           {autoFallback && (
             <p className="truncate text-[11px] text-amber-300">
-              নেট ধীর বলে quality Auto করা হয়েছে
+              Slow network — quality switched to Auto
             </p>
           )}
-        </div>
+        </button>
 
         {!isYouTube && (
-        <select
-          value={String(quality)}
-          onChange={(e) => onQualityChange(e.target.value)}
-          className="rounded-full bg-white/10 px-2 py-1.5 text-xs font-medium text-white outline-none [&>option]:text-black"
-          aria-label="Quality"
-          title="Quality — Best মানে সবচেয়ে ভালো resolution"
-        >
-          <option value="best">Best</option>
-          <option value="auto">Auto</option>
-          {levels.map((h) => (
-            <option key={h} value={h}>
-              {h}p
-            </option>
-          ))}
-        </select>
+          <select
+            value={String(quality)}
+            onChange={(e) => handleQualitySelect(e.target.value)}
+            className="rounded-full bg-white/10 px-2 py-1.5 text-xs font-medium text-white outline-none [&>option]:text-black"
+            aria-label="Quality"
+            title="Quality — Best means the highest resolution"
+          >
+            <option value="best">Best</option>
+            <option value="auto">Auto</option>
+            {levels.map((h) => (
+              <option key={h} value={h}>
+                {h}p
+              </option>
+            ))}
+          </select>
         )}
         {!isYouTube && (
-        <button
-          onClick={togglePip}
-          className="hidden rounded-full p-2 text-white hover:bg-white/15 sm:block"
-          aria-label="ছোট জানালায় দেখুন"
-          title="ছোট জানালায় দেখুন (PiP)"
-        >
-          <PictureInPicture2 className="h-5 w-5" />
-        </button>
+          <button
+            onClick={togglePip}
+            className="hidden rounded-full p-2 text-white hover:bg-white/15 sm:block"
+            aria-label="Picture in picture"
+            title="Picture in picture (PiP)"
+          >
+            <PictureInPicture2 className="h-5 w-5" />
+          </button>
         )}
         <button
           onClick={onBack}
           disabled={!canBack}
-          className="rounded-full p-2 text-white hover:bg-white/15 disabled:opacity-30"
-          aria-label="আগের চ্যানেলে ফিরুন"
-          title="আগের চ্যানেলে ফিরুন (Back)"
+          className="hidden rounded-full p-2 text-white hover:bg-white/15 disabled:opacity-30 sm:block"
+          aria-label="Back to previous channel"
+          title="Back to previous channel (Back)"
         >
           <Undo2 className="h-5 w-5" />
         </button>
         <button
           onClick={onToggleFavorite}
-          className={`rounded-full p-2 hover:bg-white/15 ${isFavorite ? "text-red-500" : "text-white"}`}
-          aria-label={isFavorite ? "প্রিয় থেকে সরান" : "প্রিয়তে যোগ করুন"}
+          className={`hidden rounded-full p-2 hover:bg-white/15 sm:block ${isFavorite ? "text-red-500" : "text-white"}`}
+          aria-label={isFavorite ? "Remove from favorites" : "Add to favorites"}
           aria-pressed={!!isFavorite}
-          title={isFavorite ? "প্রিয় থেকে সরান" : "প্রিয়তে যোগ করুন"}
+          title={isFavorite ? "Remove from favorites" : "Add to favorites"}
         >
-          <Heart className="h-5 w-5" fill={isFavorite ? "currentColor" : "none"} />
+          <Heart
+            className="h-5 w-5"
+            fill={isFavorite ? "currentColor" : "none"}
+          />
         </button>
         <button
           onClick={onOpenRemote}
           className="rounded-full p-2 text-white hover:bg-white/15"
-          aria-label="রিমোট খুলুন"
-          title="রিমোট"
+          aria-label="Open remote"
+          title="Remote"
         >
           <Tv className="h-5 w-5" />
         </button>
         <button
-          onClick={toggleFullscreen}
+          onClick={onOpenList}
           className="rounded-full p-2 text-white hover:bg-white/15"
-          aria-label="পুরো পর্দা"
-          title="পুরো পর্দা"
+          aria-label="Channel list (OK)"
+          title="Channel list (Enter/OK)"
         >
-          <Maximize className="h-5 w-5" />
+          <ListVideo className="h-5 w-5" />
+        </button>
+        <button
+          onClick={onGuide}
+          className="flex items-center gap-1 rounded-full px-2.5 py-2 text-xs font-bold text-white hover:bg-white/15"
+          aria-label="TV Guide (G)"
+          title="TV Guide (G)"
+        >
+          <LayoutGrid className="h-5 w-5" />
+          <span className="hidden xl:inline">GUIDE</span>
+        </button>
+        <button
+          onClick={onInfo}
+          className="hidden rounded-full p-2 text-white hover:bg-white/15 sm:block"
+          aria-label="Channel info (I)"
+          title="Channel info (I)"
+        >
+          <Info className="h-5 w-5" />
+        </button>
+        <button
+          onClick={onMenu}
+          className="flex items-center gap-1 rounded-full px-2.5 py-2 text-xs font-bold text-white hover:bg-white/15"
+          aria-label="Menu"
+          title="Menu — quality, screen, sleep timer"
+        >
+          <Menu className="h-5 w-5" />
+          <span className="hidden xl:inline">MENU</span>
+        </button>
+        <button
+          onClick={toggleFullscreen}
+          className="flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-2 text-xs font-bold text-white hover:bg-red-500"
+          aria-label="TV Mode — fullscreen"
+          title="TV Mode — fullscreen (F)"
+        >
+          <MonitorPlay className="h-5 w-5" />
+          <span className="hidden xl:inline">TV</span>
+        </button>
+        <button
+          onClick={onPower}
+          className="rounded-full p-2 text-red-400 hover:bg-white/15"
+          aria-label="Power off (P)"
+          title="Power off (P)"
+        >
+          <Power className="h-5 w-5" />
         </button>
       </div>
     </div>
