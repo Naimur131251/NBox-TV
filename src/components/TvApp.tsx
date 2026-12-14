@@ -93,7 +93,19 @@ function loadOffline(): Record<string, number> {
 }
 
 function ChannelLogo({ channel }: { channel: Channel }) {
-  const [failed, setFailed] = useState(false);
+  // State is keyed by logo URL so a reused tile never keeps the
+  // previous channel's logo state.
+  const [logoState, setLogoState] = useState<{
+    logo: string | null;
+    failed: boolean;
+    loaded: boolean;
+  }>({ logo: channel.logo, failed: false, loaded: false });
+  const failed = logoState.logo === channel.logo && logoState.failed;
+  const loaded = logoState.logo === channel.logo && logoState.loaded;
+  const setFailed = (v: boolean) =>
+    setLogoState({ logo: channel.logo, failed: v, loaded: false });
+  const setLoaded = (v: boolean) =>
+    setLogoState({ logo: channel.logo, failed: false, loaded: v });
   if (!channel.logo || failed) {
     return (
       <span className="flex h-10 w-14 shrink-0 items-center justify-center rounded-lg bg-white/10 text-base font-bold text-red-400">
@@ -102,16 +114,46 @@ function ChannelLogo({ channel }: { channel: Channel }) {
     );
   }
   return (
-    // Logos come from hundreds of public hosts; plain img with fallback.
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={channel.logo}
-      alt=""
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className="h-10 w-14 shrink-0 rounded-lg bg-white/5 object-contain p-1"
-    />
+    // Letter tile shows until the logo really loads, so slow or
+    // blank logo hosts never leave an empty box. Logos come from
+    // hundreds of public hosts; plain img with fallback.
+    <span className="relative flex h-10 w-14 shrink-0 items-center justify-center rounded-lg bg-white/10 text-base font-bold text-red-400">
+      {!loaded && channel.name.charAt(0).toUpperCase()}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={channel.logo}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onLoad={(e) => {
+          if (e.currentTarget.naturalWidth <= 1) setFailed(true);
+          else setLoaded(true);
+        }}
+        onError={() => setFailed(true)}
+        className={`absolute inset-0 h-full w-full rounded-lg bg-white/5 object-contain p-1 transition-opacity ${loaded ? "opacity-100" : "opacity-0"}`}
+      />
+    </span>
+  );
+}
+
+/** Search ranking: exact name first, then name prefix, then number,
+ *  then substring — so "NTV" finds NTV Bangladesh before FashionTV. */
+function searchRank(c: Channel, q: string): number {
+  const name = c.name.toLowerCase();
+  if (name === q) return 0;
+  if (name.startsWith(q)) return 1;
+  if (String(c.number) === q) return 2;
+  if (name.includes(q)) return 3;
+  if (String(c.number).includes(q)) return 4;
+  return 5;
+}
+
+function matchesSearch(c: Channel, q: string): boolean {
+  return (
+    c.name.toLowerCase().includes(q) ||
+    String(c.number).includes(q) ||
+    c.category.toLowerCase().includes(q)
   );
 }
 
@@ -182,6 +224,7 @@ export default function TvApp() {
   const typedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const overlayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const firstSelect = useRef(true);
+  const preMuteVolume = useRef(1);
 
   const load = useCallback(() => {
     fetch("/api/channels")
@@ -197,7 +240,13 @@ export default function TvApp() {
         // channels sound quieter after refresh.
         setVolume(1);
         const restored = json.channels.find((c) => c.id === savedId);
-        setCurrentId((restored || json.channels[0])?.id ?? null);
+        // Brand-new user (nothing saved): start on a popular
+        // Bangladeshi channel, not the first catalogue entry.
+        const starter =
+          json.channels.find((c) => c.name === "Somoy TV") ??
+          json.channels.find((c) => c.name.startsWith("NTV")) ??
+          json.channels[0];
+        setCurrentId((restored || starter)?.id ?? null);
         const savedPrev = localStorage.getItem("nbox-previous-channel");
         if (savedPrev && json.channels.some((c) => c.id === savedPrev)) {
           setPreviousId(savedPrev);
@@ -247,7 +296,7 @@ export default function TvApp() {
         }).format(new Date()),
       );
     tick();
-    const id = setInterval(tick, 30000);
+    const id = setInterval(tick, 5000);
     return () => clearInterval(id);
   }, [lang]);
 
@@ -280,6 +329,18 @@ export default function TvApp() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    // Searching looks across ALL categories, whatever tab is active.
+    if (q) {
+      return channels
+        .filter(
+          (c) =>
+            matchesSearch(c, q) &&
+            !(onlyWorking && offline[c.name] && c.streamType !== "youtube"),
+        )
+        .sort(
+          (a, b) => searchRank(a, q) - searchRank(b, q) || a.number - b.number,
+        );
+    }
     const base =
       category === "Favorites"
         ? favoriteChannels
@@ -296,12 +357,7 @@ export default function TvApp() {
         return false;
       if (onlyWorking && offline[c.name] && c.streamType !== "youtube")
         return false;
-      if (!q) return true;
-      return (
-        c.name.toLowerCase().includes(q) ||
-        String(c.number).includes(q) ||
-        c.category.toLowerCase().includes(q)
-      );
+      return true;
     });
   }, [
     channels,
@@ -432,6 +488,7 @@ export default function TvApp() {
     (v: number) => {
       const clamped = Math.min(1, Math.max(0, Math.round(v * 100) / 100));
       setVolume(clamped);
+      if (clamped > 0) preMuteVolume.current = clamped;
       localStorage.setItem("nbox-volume", String(clamped));
       if (clamped > 0) setMuted(false);
       showVolumeOverlay();
@@ -441,30 +498,44 @@ export default function TvApp() {
 
   const adjustVolume = useCallback(
     (delta: number) => {
+      // VOL + while muted brings sound back at the previous level.
+      if (muted && delta > 0) {
+        setMuted(false);
+        changeVolume(preMuteVolume.current);
+        return;
+      }
       changeVolume((muted ? 0 : volume) + delta);
     },
     [changeVolume, muted, volume],
   );
 
   const toggleMute = useCallback(() => {
-    setMuted((m) => {
-      // Unmuting always goes to full volume (Coder wants it loud)
-      if (m) setVolume(1);
-      return !m;
-    });
+    if (muted) {
+      // Unmute restores the level from before muting. It starts at
+      // full volume on load, so a first unmute is still full.
+      setVolume(preMuteVolume.current > 0 ? preMuteVolume.current : 1);
+      setMuted(false);
+    } else {
+      if (volume > 0) preMuteVolume.current = volume;
+      setMuted(true);
+    }
     showVolumeOverlay();
-  }, [showVolumeOverlay]);
+  }, [showVolumeOverlay, muted, volume]);
 
   const handleMutedChange = useCallback(
     (m: boolean) => {
-      // Unmute (muted -> sound) goes to full volume. But slider changes
-      // also call this with m=false while already unmuted — those must
-      // NOT reset the volume the user just set.
-      if (!m && muted) setVolume(1);
+      if (m) {
+        if (volume > 0) preMuteVolume.current = volume;
+      } else if (muted) {
+        // Unmute restores the previous level (full on first unmute,
+        // since volume starts at 100%). Slider changes while already
+        // unmuted must NOT reset the volume the user just set.
+        setVolume(preMuteVolume.current > 0 ? preMuteVolume.current : 1);
+      }
       setMuted(m);
       showVolumeOverlay();
     },
-    [showVolumeOverlay, muted],
+    [showVolumeOverlay, muted, volume],
   );
 
   const handleDigit = useCallback(
@@ -547,6 +618,14 @@ export default function TvApp() {
   // TV Guide channels (per category, batched rendering)
   const guideChannels = useMemo(() => {
     const q = guideSearch.trim().toLowerCase();
+    // Searching looks across ALL categories, whatever tab is active.
+    if (q) {
+      return channels
+        .filter((c) => matchesSearch(c, q))
+        .sort(
+          (a, b) => searchRank(a, q) - searchRank(b, q) || a.number - b.number,
+        );
+    }
     const base =
       guideView === "Favorites"
         ? favoriteChannels
@@ -561,13 +640,42 @@ export default function TvApp() {
         c.category !== guideView
       )
         return false;
-      if (!q) return true;
-      return c.name.toLowerCase().includes(q) || String(c.number).includes(q);
+      return true;
     });
   }, [channels, favoriteChannels, recentChannels, guideView, guideSearch]);
 
+  // One search text for both boxes (main + guide), always in sync.
+  // Typing shows live results: on desktop the Guide opens filtered,
+  // on mobile the list below filters as you type.
+  const handleSearchChange = useCallback((value: string) => {
+    setSearch(value);
+    setGuideSearch(value);
+    setGuideFocus(0);
+    setGuideVisible(PAGE_SIZE);
+    if (value.trim()) {
+      setCategory("All");
+      setGuideView("All");
+      if (window.innerWidth >= 1024) {
+        setListOpen(false);
+        setMenuOpen(false);
+        setRemoteOpen(false);
+        setGuideOpen(true);
+      }
+    }
+  }, []);
+
+  const chooseCategory = useCallback((key: View) => {
+    setCategory(key);
+    setGuideView(key);
+    setSearch("");
+    setGuideSearch("");
+    setGuideFocus(0);
+    setGuideVisible(PAGE_SIZE);
+  }, []);
+
   const openGuide = useCallback(() => {
     setGuideView(category);
+    setSearch("");
     setGuideSearch("");
     setGuideVisible(PAGE_SIZE);
     setListOpen(false);
@@ -621,7 +729,13 @@ export default function TvApp() {
         target.tagName === "TEXTAREA" ||
         target.tagName === "SELECT";
       if (typing) {
-        if (e.key === "Escape") target.blur();
+        if (e.key === "Escape") {
+          setGuideOpen(false);
+          setListOpen(false);
+          setMenuOpen(false);
+          setRemoteOpen(false);
+          target.blur();
+        }
         return;
       }
       const key = e.key.toLowerCase();
@@ -768,7 +882,9 @@ export default function TvApp() {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-zinc-950 px-6 text-center text-white">
         <Tv className="h-12 w-12 text-red-500" />
-        <p className="text-lg font-semibold">{t("Could not load the channel list")}</p>
+        <p className="text-lg font-semibold">
+          {t("Could not load the channel list")}
+        </p>
         <p className="text-sm text-zinc-400">
           {t("Check your internet connection and try again.")}
         </p>
@@ -795,7 +911,8 @@ export default function TvApp() {
           N<span className="text-red-500">Box</span> TV
         </p>
         <p className="flex items-center gap-2 text-sm text-zinc-400">
-          <Loader2 className="h-4 w-4 animate-spin" /> {t("Loading all channels…")}
+          <Loader2 className="h-4 w-4 animate-spin" />{" "}
+          {t("Loading all channels…")}
         </p>
       </div>
     );
@@ -836,7 +953,7 @@ export default function TvApp() {
               </button>
             </span>
             <span className="hidden items-center gap-1.5 rounded-full bg-red-600/15 px-3 py-1 text-xs font-semibold text-red-400 sm:flex">
-              <Radio className="h-3.5 w-3.5" /> LIVE
+              <Radio className="h-3.5 w-3.5" /> {t("LIVE")}
             </span>
             <span className="text-sm font-medium text-zinc-300">{clock}</span>
           </div>
@@ -868,12 +985,8 @@ export default function TvApp() {
                 <button
                   key={cat.key}
                   onClick={() => {
-                    setCategory(cat.key);
+                    chooseCategory(cat.key);
                     if (window.innerWidth >= 1024) {
-                      setGuideView(cat.key);
-                      setGuideSearch("");
-                      setGuideFocus(0);
-                      setGuideVisible(PAGE_SIZE);
                       setGuideOpen(true);
                     }
                   }}
@@ -898,6 +1011,7 @@ export default function TvApp() {
               className="relative block w-full max-w-md"
               onSubmit={(e) => {
                 e.preventDefault();
+                setCategory("All");
                 setGuideView("All");
                 setGuideSearch(search);
                 setGuideFocus(0);
@@ -909,7 +1023,7 @@ export default function TvApp() {
               <input
                 ref={searchRef}
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder={t("Search channels — type a name or number…")}
                 className="w-full rounded-full border border-white/10 bg-white/5 py-2.5 pl-10 pr-4 text-sm outline-none placeholder:text-zinc-500 focus:border-red-500"
               />
@@ -955,7 +1069,7 @@ export default function TvApp() {
 
         <div className="block">
           {/* player column */}
-          <section className="relative lg:h-[calc(100dvh-188px)] lg:min-h-120">
+          <section className="relative lg:h-[calc(100dvh-264px)] lg:min-h-100">
             <div
               ref={tvWrapRef}
               className="relative aspect-video w-full overflow-hidden bg-black fullscreen:aspect-auto fullscreen:h-full lg:absolute lg:inset-0 lg:aspect-auto lg:h-full"
@@ -1007,7 +1121,7 @@ export default function TvApp() {
                       {t(CATEGORY_LABEL[overlay.category])}
                       {overlay.country ? ` · ${overlay.country}` : ""}
                       {overlay.streamType === "youtube"
-                        ? " · YouTube Live"
+                        ? ` · ${t("YouTube Live")}`
                         : liveResolution
                           ? ` · ${liveResolution}`
                           : overlay.quality
@@ -1017,7 +1131,7 @@ export default function TvApp() {
                   </div>
                   <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-red-600 px-3 py-1 text-xs font-bold text-white">
                     <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
-                    LIVE
+                    {t("LIVE")}
                   </span>
                   <span className="hidden shrink-0 text-sm font-semibold text-zinc-300 sm:block">
                     {clock}
@@ -1098,11 +1212,7 @@ export default function TvApp() {
                     ).map((cat) => (
                       <button
                         key={cat.key}
-                        onClick={() => {
-                          setGuideView(cat.key);
-                          setGuideFocus(0);
-                          setGuideVisible(PAGE_SIZE);
-                        }}
+                        onClick={() => chooseCategory(cat.key)}
                         className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-red-400 ${guideView === cat.key ? "bg-red-600 text-white" : "bg-white/5 text-zinc-300 hover:bg-white/10"}`}
                       >
                         {t(cat.label)}
@@ -1112,11 +1222,7 @@ export default function TvApp() {
                       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
                       <input
                         value={guideSearch}
-                        onChange={(e) => {
-                          setGuideSearch(e.target.value);
-                          setGuideFocus(0);
-                          setGuideVisible(PAGE_SIZE);
-                        }}
+                        onChange={(e) => handleSearchChange(e.target.value)}
                         placeholder={t("Search in guide…")}
                         className="w-48 rounded-full border border-white/10 bg-white/5 py-2 pl-9 pr-3 text-sm outline-none placeholder:text-zinc-500 focus:border-red-500"
                       />
@@ -1146,7 +1252,7 @@ export default function TvApp() {
                               {active && (
                                 <span className="absolute right-2 top-2 z-10 flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold">
                                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
-                                  LIVE
+                                  {t("LIVE")}
                                 </span>
                               )}
                               <span className="flex h-20 items-center justify-center rounded-xl bg-black/40">
@@ -1247,8 +1353,8 @@ export default function TvApp() {
                             </span>
                             <span className="block text-[11px] text-zinc-500">
                               {channel.streamType === "youtube"
-                                ? "YouTube Live"
-                                : channel.quality || "LIVE"}
+                                ? t("YouTube Live")
+                                : channel.quality || t("LIVE")}
                             </span>
                           </span>
                           {active && (
@@ -1319,7 +1425,9 @@ export default function TvApp() {
                         ))}
                       {current.streamType === "youtube" && (
                         <span className="text-xs text-zinc-500">
-                          {t("YouTube sets the quality on YouTube channels (HD requested)")}
+                          {t(
+                            "YouTube sets the quality on YouTube channels (HD requested)",
+                          )}
                         </span>
                       )}
                     </div>
@@ -1359,12 +1467,15 @@ export default function TvApp() {
                       {sleepEndsAt && (
                         <span className="self-center text-xs text-zinc-500">
                           {t("Turns off at")}{" "}
-                          {new Intl.DateTimeFormat(lang === "bn" ? "bn-BD" : "en-US", {
-                            timeZone: "Asia/Dhaka",
-                            hour: "numeric",
-                            minute: "2-digit",
-                            hour12: true,
-                          }).format(new Date(sleepEndsAt))}
+                          {new Intl.DateTimeFormat(
+                            lang === "bn" ? "bn-BD" : "en-US",
+                            {
+                              timeZone: "Asia/Dhaka",
+                              hour: "numeric",
+                              minute: "2-digit",
+                              hour12: true,
+                            },
+                          ).format(new Date(sleepEndsAt))}
                         </span>
                       )}
                     </div>
@@ -1374,7 +1485,8 @@ export default function TvApp() {
                         aria-pressed={onlyWorking}
                         className={`rounded-2xl px-4 py-3 text-sm font-semibold ${onlyWorking ? "bg-emerald-600 text-white" : "bg-white/5 text-zinc-200 hover:bg-white/10"}`}
                       >
-                        {t("Working channels only")} {onlyWorking ? t("On") : t("Off")}
+                        {t("Working channels only")}{" "}
+                        {onlyWorking ? t("On") : t("Off")}
                       </button>
                       <button
                         onClick={() => {
@@ -1523,7 +1635,9 @@ export default function TvApp() {
                       }
                       aria-pressed={isFav}
                       title={
-                        isFav ? t("Remove from favorites") : t("Add to favorites")
+                        isFav
+                          ? t("Remove from favorites")
+                          : t("Add to favorites")
                       }
                       className={`absolute bottom-2 right-2 shrink-0 rounded-full p-2 transition hover:bg-white/10 ${isFav ? "text-red-500" : "text-zinc-500 hover:text-red-400"}`}
                     >
@@ -1622,7 +1736,7 @@ export default function TvApp() {
                   case "All":
                   case "Favorites":
                   case "Recent":
-                    setCategory(item.label);
+                    chooseCategory(item.label);
                     break;
                   case "Search":
                     searchRef.current?.scrollIntoView({
@@ -1753,7 +1867,8 @@ export default function TvApp() {
               </div>
               <div className="rounded-2xl bg-white/5 p-2">
                 <p className="pb-1 text-center text-[11px] font-semibold text-zinc-400">
-                  {t("Volume")} {muted ? t("Muted") : `${Math.round(volume * 100)}%`}
+                  {t("Volume")}{" "}
+                  {muted ? t("Muted") : `${Math.round(volume * 100)}%`}
                 </p>
                 <div className="flex gap-2">
                   <button
@@ -1800,7 +1915,7 @@ export default function TvApp() {
               <div className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold">
                 <span className="flex items-center gap-1.5 text-red-500">
                   <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />
-                  LIVE
+                  {t("LIVE")}
                 </span>
                 {t("Live TV")}
               </div>
@@ -1817,7 +1932,7 @@ export default function TvApp() {
                 onClick={openGuide}
                 className="flex flex-col items-center gap-1 rounded-2xl bg-white/[0.07] py-3 text-[11px] font-semibold hover:bg-white/15"
               >
-                <LayoutGrid className="h-5 w-5" /> GUIDE
+                <LayoutGrid className="h-5 w-5" /> {t("GUIDE")}
               </button>
               <button
                 onClick={openList}

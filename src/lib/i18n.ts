@@ -34,6 +34,9 @@ const BN: Record<string, string> = {
   Search: "খুঁজুন",
   Remote: "রিমোট",
   channels: "চ্যানেল",
+  LIVE: "সরাসরি",
+  "YouTube Live": "ইউটিউব সরাসরি",
+  proxy: "প্রক্সি",
   "Bangla + International": "বাংলা + আন্তর্জাতিক",
 
   // header / search / tabs row
@@ -41,7 +44,7 @@ const BN: Record<string, string> = {
     "চ্যানেল খুঁজুন — নাম বা নম্বর লিখুন…",
   "Working channels only": "শুধু চলছে এমন চ্যানেল",
   "Hide channels that did not play on this device":
-    "এই device-এ যেগুলো চলেনি সেগুলো লুকান",
+    "এই যন্ত্রে যেগুলো চলেনি সেগুলো লুকান",
   GUIDE: "গাইড",
   "TV Guide": "টিভি গাইড",
   "TV Guide (G)": "টিভি গাইড (G)",
@@ -62,7 +65,7 @@ const BN: Record<string, string> = {
   left: "বাকি",
   "No favorite channels yet": "এখনো কোনো প্রিয় চ্যানেল নেই",
   "Tap the ♥ button on any channel and it will be saved here for one-tap access later.":
-    "যেকোনো চ্যানেলের ♥ button চাপলেই এখানে save হয়ে থাকবে, পরে এক tap-এ দেখতে পারবেন।",
+    "যেকোনো চ্যানেলের ♥ বোতাম চাপলেই এখানে জমা হয়ে থাকবে, পরে এক চাপেই দেখতে পারবেন।",
   "Nothing watched yet": "এখনো কিছু দেখা হয়নি",
   "Start watching and your last 20 channels will appear here automatically.":
     "দেখা শুরু করলেই শেষ ২০টা চ্যানেল এখানে নিজে নিজে আসবে।",
@@ -70,7 +73,7 @@ const BN: Record<string, string> = {
     "কোনো চ্যানেল পাওয়া যায়নি। অন্য নাম দিয়ে চেষ্টা করুন।",
   "Loading more channels…": "আরও চ্যানেল লোড হচ্ছে…",
   Showing: "দেখানো হচ্ছে",
-  "scroll down for more": "নিচে scroll করলেই আরও আসবে",
+  "scroll down for more": "নিচে নামলেই আরও আসবে",
   "Not working": "চলছে না",
   "Remove from favorites": "প্রিয় থেকে সরান",
   "Add to favorites": "প্রিয়তে যোগ করুন",
@@ -93,15 +96,15 @@ const BN: Record<string, string> = {
   Menu: "মেনু",
   MENU: "মেনু",
   "Close menu": "মেনু বন্ধ করুন",
-  "Menu — quality, screen, sleep timer": "মেনু — quality, পর্দা, sleep timer",
+  "Menu — quality, screen, sleep timer": "মেনু — মান, পর্দা, ঘুমের টাইমার",
   "Quality — Best means the highest resolution":
-    "Quality — Best মানে সবচেয়ে ভালো resolution",
+    "মান — সেরা মানেই সবচেয়ে ভালো রেজোলিউশন",
   Best: "সেরা",
   Auto: "অটো",
   Quality: "মান",
   "YouTube sets the quality on YouTube channels (HD requested)":
-    "YouTube চ্যানেলে quality YouTube ঠিক করে (HD চাওয়া হয়েছে)",
-  "Screen (Aspect)": "পর্দা (Aspect)",
+    "ইউটিউব চ্যানেলের মান ইউটিউবই ঠিক করে (HD চাওয়া হয়েছে)",
+  "Screen (Aspect)": "পর্দার আকার",
   Fit: "মানানসই",
   Fill: "ভরাট",
   Stretch: "টানা",
@@ -110,22 +113,22 @@ const BN: Record<string, string> = {
   On: "চালু",
   min: "মিনিট",
   "Turns off at": "বন্ধ হবে",
-  "App Install": "অ্যাপ ইনস্টল",
+  "App Install": "অ্যাপ বসান",
   "Power off": "বন্ধ করুন",
   "Power off (P)": "বন্ধ করুন (P)",
   Power: "পাওয়ার",
   "Turn TV on": "টিভি চালু করুন",
   "Click, or press any key, to turn on":
-    "চালু করতে click করুন, বা যেকোনো key চাপুন",
+    "চালু করতে চাপ দিন, বা যেকোনো বোতাম চাপুন",
 
   // player info / footer
-  "Official YouTube Live": "অফিসিয়াল YouTube Live",
+  "Official YouTube Live": "অফিসিয়াল ইউটিউব সরাসরি",
   "Quality “Best” means this channel’s highest resolution":
-    "Quality “Best” মানে এই চ্যানেলের সবচেয়ে ভালো resolution",
+    "‘সেরা’ মান মানেই এই চ্যানেলের সবচেয়ে ভালো রেজোলিউশন",
   "Like a remote: ↑ ↓ channel, ← → volume, Enter channel list, G Guide, I info, type a number to jump, M mute, F TV Mode, B previous channel, P power":
     "রিমোটের মতো: ↑ ↓ চ্যানেল, ← → শব্দ, Enter চ্যানেল তালিকা, G গাইড, I তথ্য, নম্বর লিখে সরাসরি যান, M শব্দ বন্ধ/চালু, F টিভি মোড, B আগের চ্যানেল, P পাওয়ার",
   "Channels come from publicly available free streams (iptv-org) and the official YouTube Live of major channels — there are no paid/premium channels here. A stream may be down, blocked in your area, or a YouTube channel may not be live at that moment; resolution depends on each channel’s own source.":
-    "চ্যানেলগুলো আসে publicly available free stream (iptv-org) আর বড় চ্যানেলগুলোর অফিসিয়াল YouTube Live থেকে — এখানে কোনো paid/premium চ্যানেল নেই। কোনো stream বন্ধ থাকতে পারে, আপনার এলাকায় block থাকতে পারে, বা YouTube চ্যানেল ওই মুহূর্তে live নাও থাকতে পারে; resolution নির্ভর করে প্রতিটা চ্যানেলের নিজের source-এর উপর।",
+    "চ্যানেলগুলো আসে সবার জন্য খোলা বিনামূল্যের সম্প্রচার (iptv-org) আর বড় চ্যানেলগুলোর অফিসিয়াল ইউটিউব সরাসরি সম্প্রচার থেকে — এখানে কোনো টাকা দিয়ে দেখার চ্যানেল নেই। কোনো সম্প্রচার বন্ধ থাকতে পারে, আপনার এলাকায় বন্ধ থাকতে পারে, বা ইউটিউব চ্যানেল ওই মুহূর্তে সরাসরি নাও থাকতে পারে; রেজোলিউশন নির্ভর করে প্রতিটা চ্যানেলের নিজের উৎসের উপর।",
 
   // remote
   Back: "ফিরুন",
@@ -155,23 +158,23 @@ const BN: Record<string, string> = {
   "is loading…": "লোড হচ্ছে…",
   "Opening channel…": "চ্যানেল খোলা হচ্ছে…",
   attempt: "চেষ্টা",
-  "Click to watch": "দেখতে click করুন",
+  "Click to watch": "দেখতে চাপ দিন",
   Play: "চালু করুন",
   "This channel is not available right now": "এই চ্যানেলটি এখন চলছে না",
   "Turn sound on": "শব্দ চালু করুন",
   "Slow network — quality switched to Auto":
-    "নেট ধীর বলে quality Auto করা হয়েছে",
+    "নেট ধীর বলে মান নিজে নিজে ঠিক হওয়ার অবস্থায় দেওয়া হয়েছে",
   "Channel info (I)": "চ্যানেলের তথ্য (I)",
   "Picture in picture": "ছোট জানালায় দেখুন",
-  "Picture in picture (PiP)": "ছোট জানালায় দেখুন (PiP)",
+  "Picture in picture (PiP)": "ছোট জানালায় দেখুন",
 
   // PWA install / update
-  "A new version of NBox TV is available": "NBox TV-র নতুন version এসেছে",
-  Refresh: "Refresh করুন",
-  "Install the NBox TV app": "NBox TV অ্যাপ install করুন",
+  "A new version of NBox TV is available": "NBox TV-র নতুন সংস্করণ এসেছে",
+  Refresh: "নতুন করে লোড করুন",
+  "Install the NBox TV app": "NBox TV অ্যাপ বসান",
   "Watch TV straight from your home screen, no browser needed":
-    "browser ছাড়াই home screen থেকে সরাসরি TV দেখুন",
-  Install: "ইনস্টল",
+    "ব্রাউজার ছাড়াই হোম স্ক্রিন থেকে সরাসরি টিভি দেখুন",
+  Install: "বসান",
   Close: "বন্ধ করুন",
 };
 
@@ -212,6 +215,10 @@ export function useLang() {
 
   useEffect(() => {
     document.documentElement.lang = lang;
+    document.title =
+      lang === "bn"
+        ? "NBox TV — বাংলা + আন্তর্জাতিক লাইভ টিভি"
+        : "NBox TV — Bangla + International Live TV";
   }, [lang]);
 
   const setLang = useCallback((next: Lang) => {

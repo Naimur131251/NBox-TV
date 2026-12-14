@@ -175,10 +175,9 @@ export default function Pwa() {
             <>
               {lang === "bn" ? (
                 <>
-                  Safari-র{" "}
-                  <Share className="inline h-3.5 w-3.5 align-[-2px]" /> Share
-                  button চাপুন, তারপর &ldquo;Add to Home Screen&rdquo; বেছে
-                  নিন
+                  Safari-র <Share className="inline h-3.5 w-3.5 align-[-2px]" />{" "}
+                  শেয়ার বোতাম চাপুন, তারপর &ldquo;হোম স্ক্রিনে যোগ করুন&rdquo;
+                  বেছে নিন
                 </>
               ) : (
                 <>

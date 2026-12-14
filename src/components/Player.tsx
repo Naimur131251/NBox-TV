@@ -94,6 +94,8 @@ export default function Player({
   const hlsRef = useRef<Hls | null>(null);
   const stallRef = useRef(0);
   const qualityRef = useRef<QualityMode>("best");
+  const mutedRef = useRef(muted);
+  const youtubeRef = useRef<HTMLIFrameElement>(null);
 
   const [status, setStatus] = useState<"loading" | "playing" | "error">(
     "loading",
@@ -115,17 +117,23 @@ export default function Player({
     qualityRef.current = quality;
   }, [quality]);
 
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
+
   const applyQuality = useCallback((mode: QualityMode) => {
     const hls = hlsRef.current;
     if (!hls || hls.levels.length === 0) return;
     if (mode === "auto") {
-      hls.currentLevel = -1;
+      if (hls.currentLevel !== -1) hls.currentLevel = -1;
       return;
     }
     const targetHeight =
       mode === "best"
         ? Math.max(...hls.levels.map((l) => l.height || 0))
         : mode;
+    // Exact height first (highest bitrate wins); otherwise the
+    // closest level at or below the target, else the lowest level.
     let bestIdx = -1;
     let bestBitrate = -1;
     hls.levels.forEach((l, i) => {
@@ -134,8 +142,27 @@ export default function Player({
         bestIdx = i;
       }
     });
-    if (bestIdx >= 0) hls.currentLevel = bestIdx;
+    if (bestIdx < 0) {
+      const sorted = hls.levels
+        .map((l, i) => ({ h: l.height || 0, i }))
+        .sort((a, b) => a.h - b.h);
+      bestIdx =
+        [...sorted].reverse().find((l) => l.h <= targetHeight)?.i ??
+        sorted[0].i;
+    }
+    // currentLevel flushes the buffer so the new quality shows as
+    // soon as possible instead of after the old buffer plays out.
+    if (hls.currentLevel !== bestIdx) {
+      hls.nextLevel = bestIdx;
+      hls.currentLevel = bestIdx;
+    }
   }, []);
+
+  // Quality can be changed from the Menu (TvApp) as well as the
+  // player's own dropdown — apply every change to the live stream.
+  useEffect(() => {
+    applyQuality(quality);
+  }, [quality, applyQuality]);
 
   useEffect(() => {
     if (standby) {
@@ -182,16 +209,42 @@ export default function Player({
     let attemptTimer: ReturnType<typeof setTimeout> | null = null;
     setAttempt({ i: 1, total: attempts.length });
 
+    let playRetries = 0;
+    let playRetryTimer: ReturnType<typeof setTimeout> | null = null;
     const tryPlay = () => {
-      video.play().catch(() => {
-        if (!video.muted) {
-          video.muted = true;
-          onMutedChange(true);
-          video.play().catch(() => setPlayBlocked(true));
-        } else {
-          setPlayBlocked(true);
-        }
-      });
+      if (destroyed || settled) return;
+      // Muted autoplay is allowed by browsers; make sure the element
+      // really is muted before asking (React's muted attribute alone
+      // is not always applied to the DOM property).
+      video.muted = mutedRef.current;
+      video
+        .play()
+        .then(() => setPlayBlocked(false))
+        .catch(() => {
+          if (destroyed || settled) return;
+          if (!video.muted) {
+            // Sound autoplay blocked: fall back to muted autoplay.
+            video.muted = true;
+            mutedRef.current = true;
+            onMutedChange(true);
+            video.play().catch(() => schedulePlayRetry());
+          } else {
+            schedulePlayRetry();
+          }
+        });
+    };
+    const schedulePlayRetry = () => {
+      // A rejected play() often just means "not enough data yet" —
+      // retry on a timer (and on canplay below) before showing the
+      // tap-to-play button, which is only a genuine browser block.
+      if (destroyed || settled) return;
+      if (playRetries >= 6) {
+        setPlayBlocked(true);
+        return;
+      }
+      playRetries += 1;
+      if (playRetryTimer) clearTimeout(playRetryTimer);
+      playRetryTimer = setTimeout(tryPlay, 600 * playRetries);
     };
 
     const fail = () => {
@@ -243,6 +296,14 @@ export default function Player({
           applyQuality(qualityRef.current);
           tryPlay();
         });
+        hls.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
+          const level = hls.levels[data.level];
+          if (level?.width && level?.height) {
+            const r = `${level.width}×${level.height}`;
+            setResolution(r);
+            onResolutionChange?.(r);
+          }
+        });
         hls.on(Hls.Events.ERROR, (_e, data) => {
           if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
             stallRef.current += 1;
@@ -280,16 +341,24 @@ export default function Player({
       if (attemptTimer) clearTimeout(attemptTimer);
       onChannelPlaying?.(channel.name);
     };
+    const onCanPlay = () => {
+      if (!settled) tryPlay();
+    };
     video.addEventListener("error", onVideoError);
     video.addEventListener("playing", onPlayingNow);
+    video.addEventListener("canplay", onCanPlay);
+    video.addEventListener("loadedmetadata", onCanPlay);
 
     load(attempts[0].url, attempts[0].proxy);
 
     return () => {
       destroyed = true;
       if (attemptTimer) clearTimeout(attemptTimer);
+      if (playRetryTimer) clearTimeout(playRetryTimer);
       video.removeEventListener("error", onVideoError);
       video.removeEventListener("playing", onPlayingNow);
+      video.removeEventListener("canplay", onCanPlay);
+      video.removeEventListener("loadedmetadata", onCanPlay);
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -345,7 +414,15 @@ export default function Player({
     const video = videoRef.current;
     if (!video) return;
     setPlayBlocked(false);
-    video.play().catch(() => setPlayBlocked(true));
+    video
+      .play()
+      .catch(() => {
+        video.muted = true;
+        mutedRef.current = true;
+        onMutedChange(true);
+        return video.play();
+      })
+      .catch(() => setPlayBlocked(true));
   };
 
   const toggleFullscreen = () => {
@@ -406,6 +483,27 @@ export default function Player({
   };
 
   const youtubeSessionKey = `${channel.id}-${retryNonce}-${standby}`;
+
+  // YouTube embed state reports (enablejsapi): playerState 1 = playing.
+  useEffect(() => {
+    if (!isYouTube || standby) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== "https://www.youtube.com") return;
+      try {
+        const data = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
+        if (data?.event === "infoDelivery" && data?.info?.playerState === 1) {
+          setYoutubeStatusKey(youtubeSessionKey);
+          setStatus("playing");
+          setPlayBlocked(false);
+          onChannelPlaying?.(channel.name);
+        }
+      } catch {
+        /* not a YouTube player message */
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [isYouTube, standby, youtubeSessionKey, channel.name, onChannelPlaying]);
   const displayStatus = standby
     ? "loading"
     : isYouTube && youtubeStatusKey !== youtubeSessionKey
@@ -422,8 +520,9 @@ export default function Player({
     >
       {isYouTube && !standby ? (
         <iframe
+          ref={youtubeRef}
           key={`${channel.id}-${retryNonce}-${muted ? "muted" : "sound"}`}
-          src={`https://www.youtube.com/embed/live_stream?channel=${channel.youtubeChannelId}&autoplay=1&mute=${muted ? 1 : 0}&controls=0&disablekb=1&rel=0&modestbranding=1&fs=0&iv_load_policy=3&playsinline=1&vq=hd1080`}
+          src={`https://www.youtube.com/embed/live_stream?channel=${channel.youtubeChannelId}&autoplay=1&mute=${muted ? 1 : 0}&controls=0&disablekb=1&rel=0&modestbranding=1&fs=0&iv_load_policy=3&playsinline=1&vq=hd1080&enablejsapi=1`}
           title={`${channel.name} — YouTube Live`}
           className={`pointer-events-none absolute ${
             aspect === "fill"
@@ -434,10 +533,21 @@ export default function Player({
           allowFullScreen
           referrerPolicy="strict-origin-when-cross-origin"
           onLoad={() => {
-            setYoutubeStatusKey(youtubeSessionKey);
-            setStatus("playing");
-            setPlayBlocked(false);
-            onChannelPlaying?.(channel.name);
+            // Ask the embed to report player state so the loading
+            // spinner stays until video is actually playing instead
+            // of a plain black screen; the timer is a fallback in
+            // case the embed never reports (offline live, etc.).
+            youtubeRef.current?.contentWindow?.postMessage(
+              JSON.stringify({ event: "listening", id: channel.id }),
+              "https://www.youtube.com",
+            );
+            const key = youtubeSessionKey;
+            setTimeout(() => {
+              setYoutubeStatusKey(key);
+              setStatus((prev) => (prev === "error" ? prev : "playing"));
+              setPlayBlocked(false);
+              onChannelPlaying?.(channel.name);
+            }, 2500);
           }}
           onError={() => {
             setYoutubeStatusKey(youtubeSessionKey);
@@ -466,11 +576,13 @@ export default function Player({
       >
         {viaProxy && (
           <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white/80 backdrop-blur">
-            proxy
+            {t("proxy")}
           </span>
         )}
         <span className="rounded-full bg-black/60 px-2.5 py-0.5 text-xs font-semibold text-emerald-300 backdrop-blur">
-          {isYouTube ? "YouTube Live" : resolution || channel.quality || "LIVE"}
+          {isYouTube
+            ? t("YouTube Live")
+            : resolution || channel.quality || t("LIVE")}
         </span>
       </div>
 
@@ -483,7 +595,8 @@ export default function Player({
           </p>
           {attempt.total > 1 && attempt.i > 1 && (
             <p className="text-xs text-white/60">
-              {t("Opening channel…")} ({t("attempt")} {attempt.i}/{attempt.total})
+              {t("Opening channel…")} ({t("attempt")} {attempt.i}/
+              {attempt.total})
             </p>
           )}
         </div>
@@ -499,7 +612,9 @@ export default function Player({
           <span className="flex h-20 w-20 items-center justify-center rounded-full bg-red-600 shadow-lg shadow-red-900/50">
             <Play className="ml-1 h-10 w-10 text-white" fill="currentColor" />
           </span>
-          <span className="text-sm font-medium text-white">{t("Click to watch")}</span>
+          <span className="text-sm font-medium text-white">
+            {t("Click to watch")}
+          </span>
         </button>
       )}
 
@@ -512,10 +627,10 @@ export default function Player({
           <p className="max-w-sm text-sm text-zinc-400">
             {isYouTube
               ? lang === "bn"
-                ? `${channel.name}-এর YouTube live এখন চালু নাও থাকতে পারে — অনেক চ্যানেল শুধু অনুষ্ঠান বা খবরের সময় live হয়। আবার চেষ্টা করুন, না হলে পরের চ্যানেলে যান।`
+                ? `${channel.name}-এর ইউটিউব সরাসরি সম্প্রচার এখন চালু নাও থাকতে পারে — অনেক চ্যানেল শুধু অনুষ্ঠান বা খবরের সময় সরাসরি হয়। আবার চেষ্টা করুন, না হলে পরের চ্যানেলে যান।`
                 : `${channel.name}'s YouTube live may not be on right now — many channels only go live during programmes or news bulletins. Try again, or go to the next channel.`
               : lang === "bn"
-                ? `${channel.name}-এর stream এখন বন্ধ থাকতে পারে, অথবা আপনার এলাকা থেকে দেখা যাচ্ছে না। আবার চেষ্টা করুন, না হলে পরের চ্যানেলে যান।`
+                ? `${channel.name}-এর সম্প্রচার এখন বন্ধ থাকতে পারে, অথবা আপনার এলাকা থেকে দেখা যাচ্ছে না। আবার চেষ্টা করুন, না হলে পরের চ্যানেলে যান।`
                 : `${channel.name}'s stream may be down, or it may not be available in your area. Try again, or go to the next channel.`}
           </p>
           <div className="flex gap-3">
@@ -538,10 +653,7 @@ export default function Player({
       {/* unmute pill */}
       {muted && displayStatus === "playing" && (
         <button
-          onClick={() => {
-            onVolumeChange(1);
-            onMutedChange(false);
-          }}
+          onClick={() => onMutedChange(false)}
           className="absolute bottom-20 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-lg hover:bg-red-500"
         >
           <VolumeX className="h-4 w-4" /> {t("Turn sound on")}
@@ -655,9 +767,13 @@ export default function Player({
         <button
           onClick={onToggleFavorite}
           className={`hidden rounded-full p-2 hover:bg-white/15 sm:block ${isFavorite ? "text-red-500" : "text-white"}`}
-          aria-label={isFavorite ? t("Remove from favorites") : t("Add to favorites")}
+          aria-label={
+            isFavorite ? t("Remove from favorites") : t("Add to favorites")
+          }
           aria-pressed={!!isFavorite}
-          title={isFavorite ? t("Remove from favorites") : t("Add to favorites")}
+          title={
+            isFavorite ? t("Remove from favorites") : t("Add to favorites")
+          }
         >
           <Heart
             className="h-5 w-5"

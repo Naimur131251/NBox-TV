@@ -73,18 +73,43 @@ const SOURCES: Source[] = [
   // box has none): each channel is filed under its genre category
   // from its group-title, like a real set-top box lineup.
   { url: `${BASE}/countries/in.m3u`, category: null, priority: 2, india: true },
-  { url: `${BASE}/languages/hin.m3u`, category: null, priority: 3, india: true },
+  {
+    url: `${BASE}/languages/hin.m3u`,
+    category: null,
+    priority: 3,
+    india: true,
+  },
   // Global categories — this is what makes it feel like a set-top box.
   { url: `${BASE}/categories/news.m3u`, category: "News", priority: 4 },
   { url: `${BASE}/categories/sports.m3u`, category: "Sports", priority: 5 },
   { url: `${BASE}/categories/movies.m3u`, category: "Movies", priority: 6 },
   { url: `${BASE}/categories/music.m3u`, category: "Music", priority: 7 },
   { url: `${BASE}/categories/kids.m3u`, category: "Kids", priority: 8 },
-  { url: `${BASE}/categories/entertainment.m3u`, category: "Entertainment", priority: 9 },
-  { url: `${BASE}/categories/series.m3u`, category: "Entertainment", priority: 10 },
-  { url: `${BASE}/categories/comedy.m3u`, category: "Entertainment", priority: 11 },
-  { url: `${BASE}/categories/documentary.m3u`, category: "International", priority: 12 },
-  { url: `${BASE}/categories/general.m3u`, category: "International", priority: 13 },
+  {
+    url: `${BASE}/categories/entertainment.m3u`,
+    category: "Entertainment",
+    priority: 9,
+  },
+  {
+    url: `${BASE}/categories/series.m3u`,
+    category: "Entertainment",
+    priority: 10,
+  },
+  {
+    url: `${BASE}/categories/comedy.m3u`,
+    category: "Entertainment",
+    priority: 11,
+  },
+  {
+    url: `${BASE}/categories/documentary.m3u`,
+    category: "International",
+    priority: 12,
+  },
+  {
+    url: `${BASE}/categories/general.m3u`,
+    category: "International",
+    priority: 13,
+  },
 ];
 
 // Set-top-box number ranges, sized with headroom for each category
@@ -113,6 +138,12 @@ const CATEGORY_ORDER: Category[] = [
 ];
 
 const NSFW = /\b(xxx|adult|erotic|porn|playboy|hustler|18\+)\b/i;
+
+// The player is HLS-only (hls.js / Safari native HLS). DASH (.mpd)
+// and plain video-file streams can never play here, so they are
+// dropped from the catalogue instead of always showing an error.
+// If the same channel also has an HLS listing, dedupe keeps that one.
+const NON_HLS = /\.(mpd|flv|mp4|mkv|avi|mov|f4m)(\?|#|$)/i;
 
 interface RawChannel {
   name: string;
@@ -211,6 +242,7 @@ function parseM3u(text: string, source: Source): RawChannel[] {
       const p = pending;
       pending = null;
       if (!/^https?:\/\//i.test(url)) continue;
+      if (NON_HLS.test(url)) continue;
       if (!p.name) continue;
       if (NSFW.test(p.name) || NSFW.test(p.group)) continue;
       out.push({ ...p, streamUrl: url, alternates: [] });
@@ -238,7 +270,9 @@ async function fetchSource(source: Source): Promise<RawChannel[]> {
     const res = await fetch(source.url, {
       next: { revalidate: 21600 }, // 6 hours
       signal: AbortSignal.timeout(30000),
-      headers: { "user-agent": "NBoxTV/0.1 (+https://iptv-org.github.io/iptv/)" },
+      headers: {
+        "user-agent": "NBoxTV/0.1 (+https://iptv-org.github.io/iptv/)",
+      },
     });
     if (!res.ok) return [];
     const text = await res.text();
@@ -261,7 +295,10 @@ function proxySecret(): string {
 }
 
 export function signUrl(url: string): string {
-  return createHmac("sha256", proxySecret()).update(url).digest("hex").slice(0, 32);
+  return createHmac("sha256", proxySecret())
+    .update(url)
+    .digest("hex")
+    .slice(0, 32);
 }
 
 export function proxyUrlFor(url: string): string {
@@ -272,7 +309,6 @@ export function proxyUrlFor(url: string): string {
 export function verifySigned(url: string, sig: string | null): boolean {
   return !!sig && sig === signUrl(url);
 }
-
 
 // ---- curated official YouTube-live channels ----------------------------
 // Major Bangladeshi/Indian channels with no public HLS stream in
@@ -292,25 +328,120 @@ interface CuratedChannel {
 
 const CURATED_YOUTUBE: CuratedChannel[] = [
   // Bangladesh
-  { name: "Asian TV", category: "Bangla", country: "BD", youtubeChannelId: "UClVZ6GRSWj2oEUQQCW_xdaw" },
-  { name: "ATN News", category: "Bangla", country: "BD", youtubeChannelId: "UCKlhfq1ILoAFav7iw5iCnfA" },
-  { name: "Bangla TV", category: "Bangla", country: "BD", youtubeChannelId: "UCgsp7WfVvh94TiDoPagPkrg" },
-  { name: "Bijoy TV", category: "Bangla", country: "BD", youtubeChannelId: "UCaXcMdJaXNGlPMC1xlNWFdw" },
-  { name: "BTV", category: "Bangla", country: "BD", youtubeChannelId: "UClzwimpLoZu9us9MwalLbtA" },
-  { name: "Channel 24", category: "Bangla", country: "BD", youtubeChannelId: "UCHLqIOMPk20w-6cFgkA90jw" },
-  { name: "Channel i", category: "Bangla", country: "BD", youtubeChannelId: "UCAz6rveBalVnE6qTmfQnvyQ" },
-  { name: "Deepto TV", category: "Bangla", country: "BD", youtubeChannelId: "UC-xwwLWkh1Ypt90iJ7BvBew" },
-  { name: "Desh TV", category: "Bangla", country: "BD", youtubeChannelId: "UC-tkrbl3LLAxUvtTXmL7w0g" },
-  { name: "Ekattor TV", category: "Bangla", country: "BD", youtubeChannelId: "UCtqvtAVmad5zywaziN6CbfA" },
-  { name: "Gaan Bangla", category: "Bangla", country: "BD", youtubeChannelId: "UCQE1lrNtxcz0Na4F0afHrPw" },
-  { name: "Global Television", category: "Bangla", country: "BD", youtubeChannelId: "UCqle5cwtPckB2N8sSQoynwg" },
-  { name: "Independent TV", category: "Bangla", country: "BD", youtubeChannelId: "UCATUkaOHwO9EP_W87zCiPbA" },
-  { name: "Jamuna TV", category: "Bangla", country: "BD", youtubeChannelId: "UCN6sm8iHiPd0cnoUardDAnw" },
-  { name: "Mohona TV", category: "Bangla", country: "BD", youtubeChannelId: "UC9b_MnX3HN9ABYT89QqYMTw" },
-  { name: "Nagorik TV", category: "Bangla", country: "BD", youtubeChannelId: "UCig6MgICx3g8p3IHZM45oEA" },
-  { name: "News24", category: "Bangla", country: "BD", youtubeChannelId: "UCPREnbhKQP-hsVfsfKP-mCw" },
-  { name: "SA TV", category: "Bangla", country: "BD", youtubeChannelId: "UCl13d2BTcnn_wQmlpWV_Ctw" },
-  { name: "Somoy TV", category: "Bangla", country: "BD", youtubeChannelId: "UCxHoBXkY88Tb8z1Ssj6CWsQ" },
+  {
+    name: "Asian TV",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UClVZ6GRSWj2oEUQQCW_xdaw",
+  },
+  {
+    name: "ATN News",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCKlhfq1ILoAFav7iw5iCnfA",
+  },
+  {
+    name: "Bangla TV",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCgsp7WfVvh94TiDoPagPkrg",
+  },
+  {
+    name: "Bijoy TV",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCaXcMdJaXNGlPMC1xlNWFdw",
+  },
+  {
+    name: "BTV",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UClzwimpLoZu9us9MwalLbtA",
+  },
+  {
+    name: "Channel 24",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCHLqIOMPk20w-6cFgkA90jw",
+  },
+  {
+    name: "Channel i",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCAz6rveBalVnE6qTmfQnvyQ",
+  },
+  {
+    name: "Deepto TV",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UC-xwwLWkh1Ypt90iJ7BvBew",
+  },
+  {
+    name: "Desh TV",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UC-tkrbl3LLAxUvtTXmL7w0g",
+  },
+  {
+    name: "Ekattor TV",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCtqvtAVmad5zywaziN6CbfA",
+  },
+  {
+    name: "Gaan Bangla",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCQE1lrNtxcz0Na4F0afHrPw",
+  },
+  {
+    name: "Global Television",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCqle5cwtPckB2N8sSQoynwg",
+  },
+  {
+    name: "Independent TV",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCATUkaOHwO9EP_W87zCiPbA",
+  },
+  {
+    name: "Jamuna TV",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCN6sm8iHiPd0cnoUardDAnw",
+  },
+  {
+    name: "Mohona TV",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UC9b_MnX3HN9ABYT89QqYMTw",
+  },
+  {
+    name: "Nagorik TV",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCig6MgICx3g8p3IHZM45oEA",
+  },
+  {
+    name: "News24",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCPREnbhKQP-hsVfsfKP-mCw",
+  },
+  {
+    name: "SA TV",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCl13d2BTcnn_wQmlpWV_Ctw",
+  },
+  {
+    name: "Somoy TV",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCxHoBXkY88Tb8z1Ssj6CWsQ",
+  },
   // Added 2026-12-14 (Update 2): these channels' playlist HLS streams
   // were verified dead (404) in a reachability audit, so they now play
   // via their official YouTube live. NTV: live video embedded on
@@ -321,17 +452,62 @@ const CURATED_YOUTUBE: CuratedChannel[] = [
   // and T Sports (@TSportsbd) were live at check time; both are
   // bulletin/match-time live, not 24/7. Names match the playlist
   // listings exactly so dedupe replaces the dead HLS entries.
-  { name: "Bangla Vision", category: "Bangla", country: "BD", youtubeChannelId: "UCAIEufoszs1J38-pKECORRg" },
-  { name: "Green TV", category: "Bangla", country: "BD", youtubeChannelId: "UCF6ow6hHAHL2yTAVqR_sbow" },
-  { name: "NTV (Bangladesh)", category: "Bangla", country: "BD", youtubeChannelId: "UC0V3IJCnr6ZNjB9t_GLhFFA" },
-  { name: "T Sports", category: "Bangla", country: "BD", youtubeChannelId: "UC2t9imwIR7xlDfma3CmRKJQ" },
+  {
+    name: "Bangla Vision",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCAIEufoszs1J38-pKECORRg",
+  },
+  {
+    name: "Green TV",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UCF6ow6hHAHL2yTAVqR_sbow",
+  },
+  {
+    name: "NTV (Bangladesh)",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UC0V3IJCnr6ZNjB9t_GLhFFA",
+  },
+  {
+    name: "T Sports",
+    category: "Bangla",
+    country: "BD",
+    youtubeChannelId: "UC2t9imwIR7xlDfma3CmRKJQ",
+  },
   // India (well-known channels missing from the public playlists;
   // premium pay channels without a legal free stream are NOT added)
-  { name: "Republic TV", category: "News", country: "IN", youtubeChannelId: "UCwqusr8YDwM-3mEYTDeJHzw" },
-  { name: "Times Now", category: "News", country: "IN", youtubeChannelId: "UC6RJ7-PaXg6TIH2BzZfTV7w" },
-  { name: "TV9 Bharatvarsh", category: "News", country: "IN", youtubeChannelId: "UCOutOIcn_oho8pyVN3Ng-Pg" },
-  { name: "WION", category: "News", country: "IN", youtubeChannelId: "UC_gUM8rL-Lrg6O3adPW9K1g" },
-  { name: "Zee News", category: "News", country: "IN", youtubeChannelId: "UCIvaYmXn910QMdemBG3v1pQ" },
+  {
+    name: "Republic TV",
+    category: "News",
+    country: "IN",
+    youtubeChannelId: "UCwqusr8YDwM-3mEYTDeJHzw",
+  },
+  {
+    name: "Times Now",
+    category: "News",
+    country: "IN",
+    youtubeChannelId: "UC6RJ7-PaXg6TIH2BzZfTV7w",
+  },
+  {
+    name: "TV9 Bharatvarsh",
+    category: "News",
+    country: "IN",
+    youtubeChannelId: "UCOutOIcn_oho8pyVN3Ng-Pg",
+  },
+  {
+    name: "WION",
+    category: "News",
+    country: "IN",
+    youtubeChannelId: "UC_gUM8rL-Lrg6O3adPW9K1g",
+  },
+  {
+    name: "Zee News",
+    category: "News",
+    country: "IN",
+    youtubeChannelId: "UCIvaYmXn910QMdemBG3v1pQ",
+  },
 ];
 
 function curatedRaw(): RawChannel[] {
@@ -368,7 +544,8 @@ function categoryRank(c: Category): number {
 }
 
 // ---- catalogue ----------------------------------------------------------
-let cache: { data: ChannelsResponse; urls: Set<string>; at: number } | null = null;
+let cache: { data: ChannelsResponse; urls: Set<string>; at: number } | null =
+  null;
 const CACHE_MS = 6 * 60 * 60 * 1000;
 
 export async function getCatalogue(): Promise<{
@@ -414,7 +591,7 @@ export async function getCatalogue(): Promise<{
     const sorted = [...variants].sort((a, b) => rank(b) - rank(a));
     const winner = sorted[0];
     const bestCategory = [...variants].sort(
-      (a, b) => categoryRank(a.category) - categoryRank(b.category)
+      (a, b) => categoryRank(a.category) - categoryRank(b.category),
     )[0].category;
     winner.category = bestCategory;
     // DD Sports is listed in the Bengali playlist, but on a set-top
@@ -509,7 +686,7 @@ export async function getCatalogue(): Promise<{
     urls: new Set(
       channels
         .filter((c) => c.streamType === "hls")
-        .flatMap((c) => c.streamUrls)
+        .flatMap((c) => c.streamUrls),
     ),
     at: Date.now(),
   };
