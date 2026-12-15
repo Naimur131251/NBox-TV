@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="public/icons/icon-512.png" alt="NBox TV logo" width="140" />
+<img src="public/og.png" alt="NBox TV — Bangla + International Live TV" width="820" />
 
 # NBox TV
 
@@ -226,7 +226,7 @@ Dead and unverifiable channels were removed on purpose: *only channels that actu
 ## 🚀 Quick Start
 
 ```bash
-git clone <this-repo-url>
+git clone https://github.com/Naimur131251/NBox-TV.git
 cd nbox-tv
 npm install
 npm run dev
@@ -264,6 +264,7 @@ STREAM_PROXY_SECRET=your-own-long-random-secret
 nbox-tv/
 ├── public/
 │   ├── icons/                 # PWA icons (192 / 512 / maskable / apple-touch)
+│   ├── og.png                 # Link preview image (WhatsApp/Facebook)
 │   ├── manifest.webmanifest   # PWA manifest (বাংলা, standalone)
 │   └── sw.js                  # Service worker (never caches streams)
 ├── scripts/
@@ -282,6 +283,7 @@ nbox-tv/
 │   │   ├── Player.tsx         # HLS.js / YouTube player, quality, controls
 │   │   ├── Logo.tsx           # NBox TV logo (SVG)
 │   │   ├── SignalLoader.tsx   # Animated loading logo
+│   │   ├── InspectGuard.tsx   # Blocks right-click / F12 inspect shortcuts
 │   │   └── Pwa.tsx            # Install prompt / service worker
 │   └── lib/
 │       ├── channels.ts        # Catalogue building + verified filter
@@ -325,7 +327,7 @@ NBox TV is a player for **publicly available free streams** (iptv-org) and **off
 
 ## 👨‍💻 Author
 
-**MD Naimur Rahman (Coder)** — built as a set-top-box-style web TV: *"setopbox e jemon onk channel ache… setar moto webapp tv"* 📺
+**[MD Naimur Rahman](https://github.com/Naimur131251)** — built as a set-top-box-style web TV: *"setopbox e jemon onk channel ache… setar moto webapp tv"* 📺
 
 <div align="center">
 
