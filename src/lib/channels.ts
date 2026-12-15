@@ -1,5 +1,6 @@
-import { createHmac } from "crypto";
+import { createHash, createHmac } from "crypto";
 import type { Category, Channel, ChannelsResponse } from "./types";
+import { VERIFIED_URL_HASHES } from "./verified";
 
 /**
  * Channel catalogue, built server-side from publicly available iptv-org
@@ -612,6 +613,30 @@ export async function getCatalogue(): Promise<{
       }
     }
     byName.set(key, winner);
+  }
+
+  // 2b) verified-working filter (Coder: "shudhu chole emon channel
+  //     rakho" — keep only channels that actually play). An HLS
+  //     channel is listed only if at least one of its stream URLs
+  //     passed the full audit snapshot in verified.ts (playlist +
+  //     variant + segment fetched OK; Bangla uncertain/BD-only
+  //     streams also kept — see verified.ts for the rule). Dead,
+  //     geo-blocked-elsewhere and not-yet-audited channels are not
+  //     listed. Verified URLs move to the front so the player tries
+  //     a known-working stream first. Curated YouTube always kept.
+  const isVerified = (url: string) =>
+    VERIFIED_URL_HASHES.has(
+      createHash("sha256").update(url).digest("hex").slice(0, 16),
+    );
+  for (const [key, c] of byName) {
+    if (c.streamType !== "hls") continue;
+    const urls = [c.streamUrl, ...c.alternates].filter(isVerified);
+    if (urls.length === 0) {
+      byName.delete(key);
+      continue;
+    }
+    c.streamUrl = urls[0];
+    c.alternates = urls.slice(1);
   }
 
   // 3) group by category, keep the best-quality slice of the big

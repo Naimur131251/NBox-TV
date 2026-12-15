@@ -273,13 +273,26 @@ export default function Player({
       /Safari/.test(navigator.userAgent) &&
       !/Chrome|Chromium|Edg/.test(navigator.userAgent);
 
+    // Weak-but-alive streams (e.g. Music India: separate audio
+    // rendition, ~140 kbps) need more patience than dead ones.
+    // First attempt gets 15s; every sign of progress (manifest
+    // parsed, fragment loaded) extends the deadline, capped at
+    // 40s total per attempt so a hanging stream still fails over.
+    let attemptStartedAt = 0;
+    const armAttemptTimer = (ms: number) => {
+      if (attemptTimer) clearTimeout(attemptTimer);
+      const remainingCap = 40000 - (Date.now() - attemptStartedAt);
+      attemptTimer = setTimeout(
+        fail,
+        Math.max(1000, Math.min(ms, remainingCap)),
+      );
+    };
+
     function load(url: string, isProxy: boolean) {
       if (destroyed) return;
       void isProxy; // fallback route is internal; no user-facing label
-      // Dead/hanging streams must not spin forever: if nothing is
-      // actually playing within 15s, move to the next attempt.
-      if (attemptTimer) clearTimeout(attemptTimer);
-      attemptTimer = setTimeout(fail, 15000);
+      attemptStartedAt = Date.now();
+      armAttemptTimer(15000);
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -288,13 +301,25 @@ export default function Player({
         const hls = new Hls({
           capLevelToPlayerSize: false, // never shrink quality to fit the box
           abrEwmaDefaultEstimate: 8000000, // start high, best resolution first
-          maxBufferLength: 30,
-          liveSyncDurationCount: 3,
+          maxBufferLength: 60,
+          backBufferLength: 30,
+          liveSyncDurationCount: 4,
+          lowLatencyMode: false,
+          // Tolerate slow/weak origins instead of giving up:
+          // longer loading timeouts and more retries per fragment.
+          manifestLoadingTimeOut: 20000,
+          manifestLoadingMaxRetry: 3,
+          levelLoadingTimeOut: 20000,
+          levelLoadingMaxRetry: 4,
+          fragLoadingTimeOut: 30000,
+          fragLoadingMaxRetry: 6,
+          fragLoadingRetryDelay: 1000,
         });
         hlsRef.current = hls;
         hls.loadSource(url);
         hls.attachMedia(video as HTMLVideoElement);
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (!settled) armAttemptTimer(15000); // progress: more time
           const heights = [
             ...new Set(hls.levels.map((l) => l.height).filter((h) => h > 0)),
           ].sort((a, b) => b - a);
@@ -302,6 +327,9 @@ export default function Player({
           onLevelsChange?.(heights);
           applyQuality(qualityRef.current);
           tryPlay();
+        });
+        hls.on(Hls.Events.FRAG_LOADED, () => {
+          if (!settled) armAttemptTimer(12000); // data flowing
         });
         hls.on(Hls.Events.LEVEL_SWITCHED, () => {
           // Badge always shows the video element's real size
