@@ -19,6 +19,19 @@
  * Re-audit: node scripts/audit-channels.mjs  (rewrites this file)
  * Streams can die after the snapshot; re-run the audit
  * periodically (e.g. monthly, or when dead channels appear).
+ *
+ * Segment-OK is not always playable: a stream can pass the
+ * fetch audit yet fail in browser MSE/HLS.js (interlaced or
+ * corrupt H.264, unsupported codec). Such URLs go in
+ * BROWSER_INCOMPATIBLE_URL_HASHES below and are never listed,
+ * even if a re-audit fetch passes. The audit script carries
+ * the same denylist (with reasons) so re-audits keep them out.
+ * Removed 2026-12-15: Music India (fta.ektv.in) — interlaced
+ * PAL H.264, separate AAC rendition, reference-frame errors;
+ * black screen in a real browser despite segments fetching OK.
+ * No alternate stream in iptv-org, no official 24/7 YouTube
+ * live, so the channel is unlisted per "only channels that
+ * actually play".
  */
 export const VERIFIED_AT = "2026-12-15";
 export const VERIFIED_URL_HASHES: ReadonlySet<string> = new Set([
@@ -1352,7 +1365,6 @@ export const VERIFIED_URL_HASHES: ReadonlySet<string> = new Set([
   "d16205338fd9da5b",
   "d18f3219b63000a4",
   "d1b410c50d9e5fff",
-  "d1b96db9ef1d3ec9",
   "d1b9bb9a611adefa",
   "d1be99692b8e2480",
   "d1deea158531147c",
@@ -1657,4 +1669,19 @@ export const VERIFIED_URL_HASHES: ReadonlySet<string> = new Set([
   "ff8ddcc176f15b84",
   "ffcf17a886357af7",
   "ffcff3ba276baf2d",
+]);
+
+/**
+ * Browser-incompatible stream URLs (SHA-256, first 16 hex
+ * chars): fetch-audit passes but MSE/HLS.js cannot play them.
+ * channels.ts excludes these even if present above; the audit
+ * script denylist (scripts/audit-channels.mjs) keeps them out
+ * of future snapshots. Add new finds there AND here.
+ */
+export const BROWSER_INCOMPATIBLE_URL_HASHES: ReadonlySet<string> = new Set([
+  // Music India — https://fta.ektv.in/live/158/master.m3u8
+  // Interlaced PAL H.264 (720x576 top-first), separate AAC
+  // rendition, huge start timestamps, reference-frame
+  // errors; black screen / press-to-play loop in browser.
+  "d1b96db9ef1d3ec9",
 ]);

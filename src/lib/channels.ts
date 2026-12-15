@@ -1,6 +1,9 @@
 import { createHash, createHmac } from "crypto";
 import type { Category, Channel, ChannelsResponse } from "./types";
-import { VERIFIED_URL_HASHES } from "./verified";
+import {
+  BROWSER_INCOMPATIBLE_URL_HASHES,
+  VERIFIED_URL_HASHES,
+} from "./verified";
 
 /**
  * Channel catalogue, built server-side from publicly available iptv-org
@@ -624,10 +627,18 @@ export async function getCatalogue(): Promise<{
   //     geo-blocked-elsewhere and not-yet-audited channels are not
   //     listed. Verified URLs move to the front so the player tries
   //     a known-working stream first. Curated YouTube always kept.
-  const isVerified = (url: string) =>
-    VERIFIED_URL_HASHES.has(
-      createHash("sha256").update(url).digest("hex").slice(0, 16),
+  const urlHash = (url: string) =>
+    createHash("sha256").update(url).digest("hex").slice(0, 16);
+  // Browser-incompatible streams (fetch OK, MSE/HLS.js cannot
+  // play — e.g. Music India's interlaced PAL H.264) are never
+  // listed, even if a re-audit snapshot re-adds their hash.
+  const isVerified = (url: string) => {
+    const hash = urlHash(url);
+    return (
+      VERIFIED_URL_HASHES.has(hash) &&
+      !BROWSER_INCOMPATIBLE_URL_HASHES.has(hash)
     );
+  };
   for (const [key, c] of byName) {
     if (c.streamType !== "hls") continue;
     const urls = [c.streamUrl, ...c.alternates].filter(isVerified);
