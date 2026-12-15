@@ -11,3 +11,25 @@ body {
     "Hind Siliguri", "Noto Sans Bengali", system-ui, -apple-system,
     "Segoe UI", Roboto, sans-serif;
 }
+
+/* NBox TV SignalLoader: antenna waves blink inner -> outer */
+@keyframes nbox-signal {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.nbox-wave {
+  animation: nbox-signal 1.4s ease-in-out infinite;
+}
+.nbox-wave-outer {
+  animation-delay: 0.35s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nbox-wave {
+    animation: none;
+  }
+}

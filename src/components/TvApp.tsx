@@ -25,6 +25,8 @@ import {
   X,
 } from "lucide-react";
 import Player, { type AspectMode, type QualityMode } from "./Player";
+import Logo from "./Logo";
+import SignalLoader from "./SignalLoader";
 import { useLang } from "@/lib/i18n";
 import {
   CATEGORIES,
@@ -1022,7 +1024,7 @@ export default function TvApp() {
   if (loadError) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-zinc-950 px-6 text-center text-white">
-        <Tv className="h-12 w-12 text-red-500" />
+        <Logo size={72} />
         <p className="text-lg font-semibold">
           {t("Could not load the channel list")}
         </p>
@@ -1045,16 +1047,11 @@ export default function TvApp() {
   if (!data || !current) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-zinc-950 text-white">
-        <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-600">
-          <Tv className="h-9 w-9" />
-        </span>
+        <SignalLoader size={130} />
         <p className="text-xl font-bold">
           N<span className="text-red-500">Box</span> TV
         </p>
-        <p className="flex items-center gap-2 text-sm text-zinc-400">
-          <Loader2 className="h-4 w-4 animate-spin" />{" "}
-          {t("Loading all channels…")}
-        </p>
+        <p className="text-sm text-zinc-400">{t("Loading all channels…")}</p>
       </div>
     );
   }
@@ -1064,9 +1061,7 @@ export default function TvApp() {
       {/* header */}
       <header className="sticky top-0 z-30 border-b border-white/10 bg-zinc-950/90 backdrop-blur">
         <div className="mx-auto flex max-w-[1600px] items-center gap-2.5 px-3 py-2 lg:gap-3 lg:px-4 lg:py-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-600 lg:h-10 lg:w-10">
-            <Tv className="h-5 w-5 lg:h-6 lg:w-6" />
-          </span>
+          <Logo className="h-9 w-9 shrink-0 lg:h-10 lg:w-10" />
           <div className="leading-tight">
             <p className="whitespace-nowrap text-base font-extrabold tracking-tight lg:text-lg">
               N<span className="text-red-500">Box</span> TV
@@ -1226,7 +1221,7 @@ export default function TvApp() {
 
         <div className="block">
           {/* player column */}
-          <section className="sticky top-13.25 z-20 bg-zinc-950 shadow-[0_12px_24px_rgba(0,0,0,0.45)] lg:static lg:h-[calc(100dvh-264px)] lg:min-h-100 lg:bg-transparent lg:shadow-none">
+          <section className="sticky top-13.25 z-20 bg-zinc-950 shadow-[0_12px_24px_rgba(0,0,0,0.45)] lg:relative lg:top-auto lg:flex lg:flex-col lg:z-auto lg:h-[calc(100dvh-201px)] lg:min-h-100 lg:bg-transparent lg:shadow-none">
             <div
               ref={tvWrapRef}
               className="relative aspect-video w-full overflow-hidden bg-black fullscreen:aspect-auto fullscreen:h-full lg:absolute lg:inset-0 lg:aspect-auto lg:h-full"
@@ -1681,6 +1676,7 @@ export default function TvApp() {
                   className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black text-center lg:absolute"
                   aria-label={t("Turn TV on")}
                 >
+                  <Logo size={84} />
                   <p className="text-5xl font-extrabold tracking-tight text-zinc-200 lg:text-6xl">
                     {clock}
                   </p>

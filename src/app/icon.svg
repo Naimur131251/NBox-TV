@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none">
+  <rect width="200" height="200" rx="48" fill="#0a0a0a"/>
+  <g transform="translate(6 6) scale(0.94)">
+    <path d="M55 37 A18 18 0 0 1 77 23" stroke="#E51919" stroke-width="6.5" stroke-linecap="round"/>
+    <path d="M45 34 A29 29 0 0 1 80 12" stroke="#E51919" stroke-width="6.5" stroke-linecap="round"/>
+    <path d="M123 23 A18 18 0 0 1 145 37" stroke="#E51919" stroke-width="6.5" stroke-linecap="round"/>
+    <path d="M120 12 A29 29 0 0 1 155 34" stroke="#E51919" stroke-width="6.5" stroke-linecap="round"/>
+    <line x1="100" y1="68" x2="72" y2="40" stroke="#E51919" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="72" cy="40" r="7" fill="#E51919"/>
+    <line x1="100" y1="68" x2="128" y2="40" stroke="#E51919" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="128" cy="40" r="7" fill="#E51919"/>
+    <rect x="26" y="68" width="148" height="112" rx="28" stroke="#E51919" stroke-width="8"/>
+    <path d="M62 94 H77 L89 106 V124 L77 112 V154 H62 V94 Z" fill="#FFFFFF"/>
+    <path d="M123 94 H138 V154 H123 L98 130 L109 122 L123 136 V94 Z" fill="#FFFFFF"/>
+    <polygon points="91,108 116,124 91,140" fill="#E51919"/>
+  </g>
+</svg>
