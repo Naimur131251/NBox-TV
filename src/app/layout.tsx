@@ -4,10 +4,36 @@ import Pwa from "@/components/Pwa";
 import InspectGuard from "@/components/InspectGuard";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://nbox-tv.vercel.app"),
   title: "NBox TV — বাংলা + আন্তর্জাতিক লাইভ টিভি",
   description:
     "Set-top box-এর মতো web TV: বাংলা ও আন্তর্জাতিক live channel, best resolution-এ।",
   manifest: "/manifest.webmanifest",
+  openGraph: {
+    title: "NBox TV — Bangla + International Live TV",
+    description:
+      "A set-top box in your browser: Bangla + international live TV channels in the best available quality.",
+    url: "https://nbox-tv.vercel.app",
+    siteName: "NBox TV",
+    images: [
+      {
+        url: "/og.png",
+        width: 1200,
+        height: 630,
+        alt: "NBox TV — Bangla + International Live TV",
+      },
+    ],
+    locale: "bn_BD",
+    alternateLocale: ["en_US"],
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "NBox TV — Bangla + International Live TV",
+    description:
+      "A set-top box in your browser: Bangla + international live TV channels in the best available quality.",
+    images: ["/og.png"],
+  },
   appleWebApp: {
     capable: true,
     title: "NBox TV",

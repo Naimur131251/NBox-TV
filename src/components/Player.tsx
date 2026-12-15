@@ -675,6 +675,7 @@ export default function Player({
           key={`${channel.id}-${retryNonce}`}
           src={youtubeSrc}
           title={`${channel.name} — YouTube Live`}
+          tabIndex={-1}
           className={`pointer-events-none absolute ${
             aspect === "fill"
               ? "left-1/2 top-1/2 h-[56.25vw] min-h-full w-[177.78vh] min-w-full -translate-x-1/2 -translate-y-1/2"
@@ -708,6 +709,17 @@ export default function Player({
           autoPlay
           muted={muted}
         />
+      )}
+
+      {/* YouTube click-shield: transparent layer over the embed so
+          mouse/touch can never reach YouTube's own pause/rewind/
+          share overlay — live TV has no pause. Sits right after the
+          iframe in DOM order, so badges, loading/error, unmute pill
+          and site controls (all later) stay above it. Click shows
+          the info banner; double-click fullscreen and mouse-move
+          control-poking bubble up to the wrap handlers. */}
+      {isYouTube && !standby && (
+        <div aria-hidden="true" onClick={onInfo} className="absolute inset-0" />
       )}
 
       {/* resolution badge */}
