@@ -1063,19 +1063,19 @@ export default function TvApp() {
     <div className="min-h-screen bg-zinc-950 text-white">
       {/* header */}
       <header className="sticky top-0 z-30 border-b border-white/10 bg-zinc-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-4 py-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-600">
-            <Tv className="h-6 w-6" />
+        <div className="mx-auto flex max-w-[1600px] items-center gap-2.5 px-3 py-2 lg:gap-3 lg:px-4 lg:py-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-600 lg:h-10 lg:w-10">
+            <Tv className="h-5 w-5 lg:h-6 lg:w-6" />
           </span>
           <div className="leading-tight">
-            <p className="text-lg font-extrabold tracking-tight">
+            <p className="whitespace-nowrap text-base font-extrabold tracking-tight lg:text-lg">
               N<span className="text-red-500">Box</span> TV
             </p>
-            <p className="text-[11px] text-zinc-400">
+            <p className="hidden text-[11px] text-zinc-400 lg:block">
               {data.total} {t("channels")} · {t("Bangla + International")}
             </p>
           </div>
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex items-center gap-2 lg:gap-3">
             {/* language toggle: Bangla (default) / English */}
             <span className="flex shrink-0 items-center rounded-full bg-white/5 p-1 text-xs font-bold">
               <button
@@ -1096,15 +1096,17 @@ export default function TvApp() {
             <span className="hidden items-center gap-1.5 rounded-full bg-red-600/15 px-3 py-1 text-xs font-semibold text-red-400 sm:flex">
               <Radio className="h-3.5 w-3.5" /> {t("LIVE")}
             </span>
-            <span className="text-sm font-medium text-zinc-300">{clock}</span>
+            <span className="whitespace-nowrap text-xs font-semibold text-zinc-300 lg:text-sm lg:font-medium">
+              {clock}
+            </span>
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-[1920px] px-0 pb-24 lg:pb-6">
         {/* category tabs + search */}
-        <div className="flex flex-col gap-3 px-4 py-3 lg:px-6">
-          <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] scrollbar-none [&::-webkit-scrollbar]:hidden">
+        <div className="flex flex-col gap-2 px-3 pb-2 pt-2.5 lg:gap-3 lg:px-6 lg:py-3">
+          <div className="-mx-3 flex snap-x gap-1.5 overflow-x-auto px-3 pb-0.5 [-ms-overflow-style:none] scrollbar-none [&::-webkit-scrollbar]:hidden lg:mx-0 lg:gap-2 lg:px-0 lg:pb-1">
             {(
               [
                 CATEGORIES[0],
@@ -1142,7 +1144,7 @@ export default function TvApp() {
                       });
                     }
                   }}
-                  className={`shrink-0 rounded-2xl px-5 py-2.5 text-sm font-bold outline-none transition focus-visible:ring-2 focus-visible:ring-red-400 ${
+                  className={`shrink-0 snap-start whitespace-nowrap rounded-full px-3.5 py-2 text-[13px] font-bold outline-none transition focus-visible:ring-2 focus-visible:ring-red-400 lg:rounded-2xl lg:px-5 lg:py-2.5 lg:text-sm ${
                     active
                       ? "bg-red-600 text-white"
                       : "bg-white/5 text-zinc-300 hover:bg-white/10"
@@ -1158,9 +1160,9 @@ export default function TvApp() {
               );
             })}
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2 lg:flex-wrap lg:gap-3">
             <form
-              className="relative block w-full max-w-md"
+              className="relative block min-w-0 flex-1 lg:w-full lg:max-w-md lg:flex-none"
               onSubmit={(e) => {
                 e.preventDefault();
                 setCategory("All");
@@ -1177,13 +1179,14 @@ export default function TvApp() {
                 value={search}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder={t("Search channels — type a name or number…")}
-                className="w-full rounded-full border border-white/10 bg-white/5 py-2.5 pl-10 pr-4 text-sm outline-none placeholder:text-zinc-500 focus:border-red-500"
+                className="w-full rounded-full border border-white/10 bg-white/5 py-2 pl-9 pr-3 text-base outline-none placeholder:text-zinc-500 focus:border-red-500 lg:py-2.5 lg:pl-10 lg:pr-4 lg:text-sm"
               />
             </form>
             <button
               onClick={() => setOnlyWorking((v) => !v)}
               aria-pressed={onlyWorking}
-              className={`flex shrink-0 items-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium transition ${
+              aria-label={t("Working channels only")}
+              className={`flex h-10 shrink-0 items-center gap-2 rounded-full px-3 text-sm font-medium transition lg:h-auto lg:px-4 lg:py-2.5 ${
                 onlyWorking
                   ? "bg-emerald-600 text-white"
                   : "bg-white/5 text-zinc-300 hover:bg-white/10"
@@ -1193,25 +1196,27 @@ export default function TvApp() {
               <span
                 className={`h-2 w-2 rounded-full ${onlyWorking ? "bg-white" : "bg-zinc-500"}`}
               />
-              {t("Working channels only")}
+              <span className="hidden sm:inline">
+                {t("Working channels only")}
+              </span>
             </button>
             <button
               onClick={openGuide}
-              className="flex shrink-0 items-center gap-2 rounded-full bg-white/5 px-4 py-2.5 text-sm font-semibold text-zinc-200 transition hover:bg-white/10"
+              className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-white/5 px-3.5 text-[13px] font-bold text-zinc-200 transition hover:bg-white/10 lg:h-auto lg:gap-2 lg:px-4 lg:py-2.5 lg:text-sm lg:font-semibold"
               title={t("TV Guide (G)")}
             >
               <LayoutGrid className="h-4 w-4" /> {t("GUIDE")}
             </button>
             <button
               onClick={toggleTvFullscreen}
-              className="flex shrink-0 items-center gap-2 rounded-full bg-white/5 px-4 py-2.5 text-sm font-semibold text-zinc-200 transition hover:bg-white/10"
+              className="hidden shrink-0 items-center gap-2 rounded-full bg-white/5 px-4 py-2.5 text-sm font-semibold text-zinc-200 transition hover:bg-white/10 lg:flex"
               title={t("TV Mode — fullscreen")}
             >
               <MonitorPlay className="h-4 w-4" /> {t("TV Mode")}
             </button>
             <button
               onClick={() => setRemoteOpen(true)}
-              className="flex shrink-0 items-center gap-2 rounded-full bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-500"
+              className="hidden shrink-0 items-center gap-2 rounded-full bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-500 lg:flex"
               title={t("Set-top box remote")}
             >
               <Tv className="h-4 w-4" /> {t("Remote")}
@@ -1221,7 +1226,7 @@ export default function TvApp() {
 
         <div className="block">
           {/* player column */}
-          <section className="relative lg:h-[calc(100dvh-264px)] lg:min-h-100">
+          <section className="sticky top-13.25 z-20 bg-zinc-950 shadow-[0_12px_24px_rgba(0,0,0,0.45)] lg:static lg:h-[calc(100dvh-264px)] lg:min-h-100 lg:bg-transparent lg:shadow-none">
             <div
               ref={tvWrapRef}
               className="relative aspect-video w-full overflow-hidden bg-black fullscreen:aspect-auto fullscreen:h-full lg:absolute lg:inset-0 lg:aspect-auto lg:h-full"
@@ -1261,13 +1266,13 @@ export default function TvApp() {
               />
               {/* set-top-box channel info banner */}
               {overlay && !standby && (
-                <div className="pointer-events-none absolute inset-x-3 bottom-16 z-30 flex items-center gap-4 rounded-2xl border border-white/10 bg-zinc-950/85 px-4 py-3 shadow-2xl backdrop-blur sm:inset-x-5">
-                  <p className="text-4xl font-extrabold leading-none text-white sm:text-5xl">
+                <div className="pointer-events-none absolute inset-x-2.5 bottom-14 z-30 flex items-center gap-3 rounded-2xl border border-white/10 bg-zinc-950/85 px-3 py-2 shadow-2xl backdrop-blur sm:inset-x-5 lg:inset-x-3 lg:bottom-16 lg:gap-4 lg:px-4 lg:py-3">
+                  <p className="text-2xl font-extrabold leading-none text-white sm:text-5xl lg:text-4xl">
                     {overlay.number}
                   </p>
                   <ChannelLogo channel={overlay} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-lg font-bold text-white">
+                    <p className="truncate text-base font-bold text-white lg:text-lg">
                       {overlay.name}
                     </p>
                     <p className="truncate text-xs text-zinc-400">
@@ -1333,11 +1338,11 @@ export default function TvApp() {
               {/* ===== TV GUIDE overlay ===== */}
               {guideOpen && (
                 <div
-                  className="absolute inset-0 z-40 flex flex-col bg-zinc-950/95 backdrop-blur"
+                  className="fixed inset-0 z-50 flex flex-col bg-zinc-950/98 backdrop-blur lg:absolute lg:z-40 lg:bg-zinc-950/95"
                   role="dialog"
                   aria-label={t("TV Guide")}
                 >
-                  <div className="flex items-center gap-3 px-4 py-3 sm:px-6">
+                  <div className="flex items-center gap-2.5 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6 lg:gap-3 lg:py-3">
                     <LayoutGrid className="h-6 w-6 text-red-500" />
                     <p className="text-lg font-extrabold">{t("TV Guide")}</p>
                     <span className="hidden text-xs text-zinc-400 sm:block">
@@ -1349,12 +1354,12 @@ export default function TvApp() {
                     <button
                       onClick={() => setGuideOpen(false)}
                       aria-label={t("Close guide")}
-                      className="rounded-full bg-white/10 p-2 hover:bg-white/20"
+                      className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 lg:h-auto lg:w-auto lg:p-2"
                     >
-                      <X className="h-4 w-4" />
+                      <X className="h-5 w-5 lg:h-4 lg:w-4" />
                     </button>
                   </div>
-                  <div className="flex gap-2 overflow-x-auto px-4 pb-2 sm:px-6 [-ms-overflow-style:none] scrollbar-none [&::-webkit-scrollbar]:hidden">
+                  <div className="flex gap-1.5 overflow-x-auto px-4 pb-2 sm:px-6 lg:gap-2 [-ms-overflow-style:none] scrollbar-none [&::-webkit-scrollbar]:hidden">
                     {(
                       [
                         CATEGORIES[0],
@@ -1371,18 +1376,18 @@ export default function TvApp() {
                         {t(cat.label)}
                       </button>
                     ))}
-                    <label className="relative ml-auto hidden shrink-0 sm:block">
+                    <label className="relative ml-auto block shrink-0">
                       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
                       <input
                         value={guideSearch}
                         onChange={(e) => handleSearchChange(e.target.value)}
                         placeholder={t("Search in guide…")}
-                        className="w-48 rounded-full border border-white/10 bg-white/5 py-2 pl-9 pr-3 text-sm outline-none placeholder:text-zinc-500 focus:border-red-500"
+                        className="w-36 rounded-full border border-white/10 bg-white/5 py-2 pl-9 pr-3 text-base outline-none placeholder:text-zinc-500 focus:border-red-500 sm:w-48 lg:text-sm"
                       />
                     </label>
                   </div>
-                  <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 sm:px-6">
-                    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+                  <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 lg:px-4 lg:pb-4">
+                    <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:gap-3 xl:grid-cols-4">
                       {guideChannels
                         .slice(0, guideVisible)
                         .map((channel, i) => {
@@ -1453,7 +1458,7 @@ export default function TvApp() {
               {/* ===== QUICK OK LIST overlay ===== */}
               {listOpen && (
                 <div
-                  className="absolute inset-y-0 right-0 z-40 flex w-[86%] max-w-sm flex-col border-l border-white/10 bg-zinc-950/92 shadow-2xl backdrop-blur"
+                  className="fixed inset-y-0 right-0 z-50 flex w-[88%] max-w-sm flex-col border-l border-white/10 bg-zinc-950/98 shadow-2xl backdrop-blur lg:absolute lg:z-40 lg:w-[86%] lg:bg-zinc-950/92"
                   role="dialog"
                   aria-label={t("Channel list")}
                 >
@@ -1526,13 +1531,13 @@ export default function TvApp() {
               {/* ===== MENU / SETTINGS overlay ===== */}
               {menuOpen && (
                 <div
-                  className="absolute inset-0 z-40 flex items-end justify-center bg-black/50 sm:items-center"
+                  className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center lg:absolute lg:z-40 lg:bg-black/50"
                   onClick={() => setMenuOpen(false)}
                   role="dialog"
                   aria-label={t("Menu")}
                 >
                   <div
-                    className="max-h-[92%] w-full max-w-md overflow-y-auto rounded-t-3xl border border-white/10 bg-zinc-950/95 p-5 shadow-2xl backdrop-blur sm:rounded-3xl"
+                    className="max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-white/10 bg-zinc-950/98 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl backdrop-blur sm:rounded-3xl lg:max-h-[92%] lg:bg-zinc-950/95 lg:pb-5"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="mb-4 flex items-center gap-2">
@@ -1673,10 +1678,10 @@ export default function TvApp() {
               {standby && (
                 <button
                   onClick={wake}
-                  className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black text-center"
+                  className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black text-center lg:absolute"
                   aria-label={t("Turn TV on")}
                 >
-                  <p className="text-6xl font-extrabold tracking-tight text-zinc-200">
+                  <p className="text-5xl font-extrabold tracking-tight text-zinc-200 lg:text-6xl">
                     {clock}
                   </p>
                   <p className="text-xl font-bold text-zinc-500">
@@ -1689,19 +1694,23 @@ export default function TvApp() {
                 </button>
               )}
             </div>
-            <div className="px-4 pt-3 lg:px-6">
-              <h1 className="text-xl font-bold">
+            <div className="px-3 pb-2.5 pt-2 lg:px-6 lg:pb-0 lg:pt-3">
+              <h1 className="truncate text-base font-bold lg:text-xl">
                 <span className="mr-2 rounded-md bg-red-600 px-2 py-0.5 text-sm font-bold align-middle">
                   {current.number}
                 </span>
                 {current.name}
               </h1>
-              <p className="mt-1 text-sm text-zinc-400">
+              <p className="mt-0.5 truncate text-xs text-zinc-400 lg:mt-1 lg:text-sm">
                 {t(CATEGORY_LABEL[current.category])}
                 {current.country ? ` · ${current.country}` : ""}
                 {current.streamType === "youtube"
                   ? ` · ${t("Official YouTube Live")}`
-                  : `${current.quality ? ` · ${current.quality}` : ""} · ${t("Quality “Best” means this channel’s highest resolution")}`}
+                  : `${current.quality ? ` · ${current.quality}` : ""}`}
+                <span className="hidden lg:inline">
+                  {current.streamType !== "youtube" &&
+                    ` · ${t("Quality “Best” means this channel’s highest resolution")}`}
+                </span>
               </p>
               <p className="mt-2 hidden text-xs text-zinc-500 lg:block">
                 {t(
@@ -1714,14 +1723,14 @@ export default function TvApp() {
           {/* channel list */}
           <section
             ref={listSectionRef}
-            className="scroll-mt-20 px-4 pt-4 lg:hidden"
+            className="scroll-mt-77.5 px-3 pt-3 lg:hidden"
           >
-            <p className="pb-2 text-xs text-zinc-500">
+            <p className="pb-2 text-[11px] font-medium text-zinc-500">
               {t("Showing")} {Math.min(visible, filtered.length)} /{" "}
               {filtered.length} {t("channels")}
               {hasMore ? ` · ${t("scroll down for more")}` : ""}
             </p>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               {filtered.slice(0, visible).map((channel) => {
                 const active = channel.id === current.id;
                 const isOffline =
@@ -1733,7 +1742,7 @@ export default function TvApp() {
                   <div
                     key={channel.id}
                     id={`ch-${channel.id}`}
-                    className={`relative flex flex-col rounded-2xl border p-3 transition [content-visibility:auto] [contain-intrinsic-size:auto_150px] ${
+                    className={`relative flex flex-col rounded-2xl border p-2.5 transition [content-visibility:auto] [contain-intrinsic-size:auto_138px] ${
                       active
                         ? "border-red-500 bg-red-600/15"
                         : "border-white/5 bg-white/3 hover:bg-white/[0.07]"
@@ -1746,11 +1755,11 @@ export default function TvApp() {
                       <span className="absolute left-2 top-2 z-10 rounded-md bg-red-600 px-2 py-0.5 text-xs font-extrabold text-white">
                         {channel.number}
                       </span>
-                      <span className="flex h-20 w-full items-center justify-center rounded-xl bg-black/40">
+                      <span className="flex h-16 w-full items-center justify-center rounded-xl bg-black/40">
                         <ChannelLogo channel={channel} />
                       </span>
                       <span className="min-w-0 flex-1 pt-2">
-                        <span className="block truncate text-sm font-bold">
+                        <span className="block truncate pr-7 text-[13px] font-bold">
                           {channel.name}
                         </span>
                         <span className="block truncate text-xs text-zinc-500">
@@ -1795,7 +1804,7 @@ export default function TvApp() {
                           ? t("Remove from favorites")
                           : t("Add to favorites")
                       }
-                      className={`absolute bottom-2 right-2 shrink-0 rounded-full p-2 transition hover:bg-white/10 ${isFav ? "text-red-500" : "text-zinc-500 hover:text-red-400"}`}
+                      className={`absolute bottom-1.5 right-1.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition hover:bg-white/10 ${isFav ? "text-red-500" : "text-zinc-500 hover:text-red-400"}`}
                     >
                       <Heart
                         className="h-4.5 w-4.5"
@@ -1849,14 +1858,14 @@ export default function TvApp() {
           </section>
         </div>
 
-        <footer className="px-4 pt-8 text-center text-xs leading-relaxed text-zinc-600 lg:px-0">
+        <footer className="px-5 pt-6 text-center text-[11px] leading-relaxed text-zinc-600 lg:px-0 lg:pt-8 lg:text-xs">
           {t(
             "Channels come from publicly available free streams (iptv-org) and the official YouTube Live of major channels — there are no paid/premium channels here. A stream may be down, blocked in your area, or a YouTube channel may not be live at that moment; resolution depends on each channel’s own source.",
           )}
         </footer>
       </main>
       {/* mobile bottom navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-zinc-950/95 backdrop-blur lg:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-zinc-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
         <div className="mx-auto grid max-w-md grid-cols-5">
           {[
             {
@@ -1911,18 +1920,24 @@ export default function TvApp() {
                 }
               }}
               aria-pressed={item.active}
-              className={`flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium ${
+              className={`flex min-h-14 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-semibold ${
                 item.active ? "text-red-500" : "text-zinc-400"
               }`}
             >
-              <item.icon
-                className="h-5 w-5"
-                fill={
-                  item.label === "Favorites" && item.active
-                    ? "currentColor"
-                    : "none"
-                }
-              />
+              <span
+                className={`flex items-center justify-center rounded-full px-3.5 py-0.5 ${
+                  item.active ? "bg-red-600/15" : ""
+                }`}
+              >
+                <item.icon
+                  className="h-5 w-5"
+                  fill={
+                    item.label === "Favorites" && item.active
+                      ? "currentColor"
+                      : "none"
+                  }
+                />
+              </span>
               {t(item.label)}
             </button>
           ))}
@@ -1932,7 +1947,7 @@ export default function TvApp() {
       {/* on-screen set-top-box remote */}
       {remoteOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:items-center lg:pb-3"
           onClick={() => setRemoteOpen(false)}
           role="dialog"
           aria-label={t("Remote")}

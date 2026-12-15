@@ -110,6 +110,11 @@ export default function Player({
   const [playBlocked, setPlayBlocked] = useState(false);
   const [levels, setLevels] = useState<number[]>([]); // available heights
   const [resolution, setResolution] = useState<string | null>(null);
+  // Last resolution reported to the parent. Tracked in a ref so the
+  // parent callback never runs inside a state updater (updaters run
+  // during render — calling the parent's setState there is the React
+  // "Cannot update a component while rendering" error).
+  const resolutionRef = useRef<string | null>(null);
   const [autoFallback, setAutoFallback] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
   const [attempt, setAttempt] = useState({ i: 1, total: 1 });
@@ -185,6 +190,7 @@ export default function Player({
     setStatus("loading");
     setLevels([]);
     setResolution(null);
+    resolutionRef.current = null;
     setAutoFallback(false);
     setPlayBlocked(false);
     stallRef.current = 0;
@@ -339,8 +345,11 @@ export default function Player({
           const v = videoRef.current;
           if (v && v.videoWidth > 0) {
             const r = `${v.videoWidth}×${v.videoHeight}`;
-            setResolution(r);
-            onResolutionChange?.(r);
+            if (resolutionRef.current !== r) {
+              resolutionRef.current = r;
+              setResolution(r);
+              onResolutionChange?.(r);
+            }
           }
         });
         hls.on(Hls.Events.ERROR, (_e, data) => {
@@ -423,10 +432,11 @@ export default function Player({
     const update = () => {
       if (video.videoWidth > 0) {
         const r = `${video.videoWidth}×${video.videoHeight}`;
-        setResolution((prev) => {
-          if (prev !== r) onResolutionChange?.(r);
-          return r;
-        });
+        if (resolutionRef.current !== r) {
+          resolutionRef.current = r;
+          setResolution(r);
+          onResolutionChange?.(r);
+        }
       }
     };
     const onPlaying = () => {
@@ -702,9 +712,15 @@ export default function Player({
 
       {/* resolution badge */}
       <div
-        className={`absolute right-3 top-3 flex items-center gap-2 transition-opacity duration-300 ${showControls ? "opacity-100" : "pointer-events-none opacity-0"}`}
+        className={`absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-white transition-opacity duration-300 lg:hidden ${showControls ? "opacity-100" : "pointer-events-none opacity-0"}`}
       >
-        <span className="rounded-full bg-black/60 px-2.5 py-0.5 text-xs font-semibold text-emerald-300 backdrop-blur">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+        {t("LIVE")}
+      </div>
+      <div
+        className={`absolute right-2.5 top-2.5 flex items-center gap-2 transition-opacity duration-300 lg:right-3 lg:top-3 ${showControls ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      >
+        <span className="rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 backdrop-blur lg:px-2.5 lg:text-xs">
           {isYouTube
             ? t("YouTube Live")
             : resolution || channel.quality || t("LIVE")}
@@ -758,13 +774,13 @@ export default function Player({
           <div className="flex gap-3">
             <button
               onClick={() => setRetryNonce((n) => n + 1)}
-              className="flex items-center gap-2 rounded-full bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-500"
+              className="flex min-h-11 items-center gap-2 rounded-full bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-500 lg:min-h-0"
             >
               <RotateCcw className="h-4 w-4" /> {t("Retry")}
             </button>
             <button
               onClick={onNext}
-              className="flex items-center gap-2 rounded-full bg-white/10 px-5 py-2.5 text-sm font-semibold text-white hover:bg-white/20"
+              className="flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-5 py-2.5 text-sm font-semibold text-white hover:bg-white/20 lg:min-h-0"
             >
               {t("Next channel")} <SkipForward className="h-4 w-4" />
             </button>
@@ -776,7 +792,7 @@ export default function Player({
       {muted && displayStatus === "playing" && (
         <button
           onClick={() => onMutedChange(false)}
-          className="absolute bottom-20 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-lg hover:bg-red-500"
+          className="absolute bottom-16 left-1/2 flex min-h-11 -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg hover:bg-red-500 lg:bottom-20 lg:min-h-0 lg:py-2"
         >
           <VolumeX className="h-4 w-4" /> {t("Turn sound on")}
         </button>
@@ -792,11 +808,11 @@ export default function Player({
           controlsHoverRef.current = false;
           pokeControls();
         }}
-        className={`absolute inset-x-0 bottom-0 flex items-center gap-1 overflow-x-auto bg-linear-to-t from-black/90 via-black/50 to-transparent px-3 pb-2.5 pt-10 transition-opacity duration-300 [-ms-overflow-style:none] scrollbar-none [&::-webkit-scrollbar]:hidden sm:gap-2 sm:px-4 ${showControls ? "opacity-100" : "pointer-events-none opacity-0"}`}
+        className={`absolute inset-x-0 bottom-0 flex items-center gap-0.5 overflow-x-auto bg-linear-to-t from-black/90 via-black/50 to-transparent px-1.5 pb-1.5 pt-8 transition-opacity duration-300 [-ms-overflow-style:none] scrollbar-none [&::-webkit-scrollbar]:hidden sm:gap-2 sm:px-4 lg:gap-1 lg:px-3 lg:pb-2.5 lg:pt-10 ${showControls ? "opacity-100" : "pointer-events-none opacity-0"}`}
       >
         <button
           onClick={onPrev}
-          className="rounded-full p-2 text-white hover:bg-white/15"
+          className="shrink-0 rounded-full p-2.5 text-white hover:bg-white/15 lg:p-2"
           aria-label={t("Previous channel")}
           title={t("Previous channel")}
         >
@@ -805,7 +821,7 @@ export default function Player({
         {/* Live TV: no pause button, like a set-top box */}
         <button
           onClick={onNext}
-          className="rounded-full p-2 text-white hover:bg-white/15"
+          className="shrink-0 rounded-full p-2.5 text-white hover:bg-white/15 lg:p-2"
           aria-label={t("Next channel")}
           title={t("Next channel")}
         >
@@ -814,7 +830,7 @@ export default function Player({
 
         <button
           onClick={() => onMutedChange(!muted)}
-          className="rounded-full p-2 text-white hover:bg-white/15"
+          className="shrink-0 rounded-full p-2.5 text-white hover:bg-white/15 lg:p-2"
           aria-label={muted ? t("Unmute") : t("Mute")}
         >
           {muted || volume === 0 ? (
@@ -842,7 +858,7 @@ export default function Player({
 
         <button
           onClick={onInfo}
-          className="min-w-22.5 flex-1 px-2 text-left"
+          className="min-w-0 flex-1 px-1 text-left lg:min-w-22.5 lg:px-2"
           title={t("Channel info (I)")}
         >
           <p className="truncate text-sm font-semibold text-white">
@@ -862,7 +878,7 @@ export default function Player({
           <select
             value={String(quality)}
             onChange={(e) => handleQualitySelect(e.target.value)}
-            className="rounded-full bg-white/10 px-2 py-1.5 text-xs font-medium text-white outline-none [&>option]:text-black"
+            className="max-w-19 shrink-0 rounded-full bg-white/10 px-1.5 py-2 text-xs font-semibold text-white outline-none lg:max-w-none lg:px-2 lg:py-1.5 lg:font-medium [&>option]:text-black"
             aria-label={t("Quality")}
             title={t("Quality — Best means the highest resolution")}
           >
@@ -912,7 +928,7 @@ export default function Player({
         </button>
         <button
           onClick={onOpenRemote}
-          className="rounded-full p-2 text-white hover:bg-white/15"
+          className="hidden shrink-0 rounded-full p-2.5 text-white hover:bg-white/15 lg:block lg:p-2"
           aria-label={t("Open remote")}
           title={t("Remote")}
         >
@@ -920,7 +936,7 @@ export default function Player({
         </button>
         <button
           onClick={onOpenList}
-          className="rounded-full p-2 text-white hover:bg-white/15"
+          className="hidden shrink-0 rounded-full p-2.5 text-white hover:bg-white/15 lg:block lg:p-2"
           aria-label={t("Channel list (OK)")}
           title={t("Channel list (Enter/OK)")}
         >
@@ -928,7 +944,7 @@ export default function Player({
         </button>
         <button
           onClick={onGuide}
-          className="flex items-center gap-1 rounded-full px-2.5 py-2 text-xs font-bold text-white hover:bg-white/15"
+          className="flex shrink-0 items-center gap-1 rounded-full p-2.5 text-xs font-bold text-white hover:bg-white/15 lg:px-2.5 lg:py-2"
           aria-label={t("TV Guide (G)")}
           title={t("TV Guide (G)")}
         >
@@ -945,7 +961,7 @@ export default function Player({
         </button>
         <button
           onClick={onMenu}
-          className="flex items-center gap-1 rounded-full px-2.5 py-2 text-xs font-bold text-white hover:bg-white/15"
+          className="flex shrink-0 items-center gap-1 rounded-full p-2.5 text-xs font-bold text-white hover:bg-white/15 lg:px-2.5 lg:py-2"
           aria-label={t("Menu")}
           title={t("Menu — quality, screen, sleep timer")}
         >
@@ -954,7 +970,7 @@ export default function Player({
         </button>
         <button
           onClick={toggleFullscreen}
-          className="flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-2 text-xs font-bold text-white hover:bg-red-500"
+          className="flex shrink-0 items-center gap-1 rounded-full bg-red-600 p-2.5 text-xs font-bold text-white hover:bg-red-500 lg:px-2.5 lg:py-2"
           aria-label={t("TV Mode — fullscreen")}
           title={t("TV Mode — fullscreen (F)")}
         >
@@ -963,7 +979,7 @@ export default function Player({
         </button>
         <button
           onClick={onPower}
-          className="rounded-full p-2 text-red-400 hover:bg-white/15"
+          className="hidden shrink-0 rounded-full p-2.5 text-red-400 hover:bg-white/15 lg:block lg:p-2"
           aria-label={t("Power off (P)")}
           title={t("Power off (P)")}
         >
