@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Pwa from "@/components/Pwa";
+import InspectGuard from "@/components/InspectGuard";
 
 export const metadata: Metadata = {
   title: "NBox TV — বাংলা + আন্তর্জাতিক লাইভ টিভি",
@@ -44,6 +45,7 @@ export default function RootLayout({
     <html lang="bn" className="dark">
       <body>
         {children}
+        <InspectGuard />
         <Pwa />
       </body>
     </html>
