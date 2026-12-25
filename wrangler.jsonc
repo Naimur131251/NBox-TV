@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "assets": { "binding": "ASSETS", "directory": ".open-next/assets" },
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "main": ".open-next/worker.js",
+  "name": "nbox-tv",
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "nbox-tv" }],
+}
